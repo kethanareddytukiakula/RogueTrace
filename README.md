@@ -12,6 +12,12 @@ proposal: a software simulation of one OLT port and one PON with at most one
 rogue ONU. The "AI" is probabilistic reasoning and Bayesian experimental
 design, not a neural network.
 
+> **V1.1 in progress** on branch `feature/v1.1-reliability` (see
+> [docs/v1.1-plan.md](docs/v1.1-plan.md)). V1.0 is frozen as tag `v1.0.0`
+> with its results in `results/v1.0/`. Choose the model with
+> `RogueTraceConfig(model="v1" | "v1.1")` or `--model`; at the current stage
+> both make identical decisions, and V1.1 only adds calibration measurement.
+
 ## Install
 
 Python 3.11 or newer.
@@ -45,7 +51,7 @@ print(scenario.rogue_onu)                         # hidden truth, for checking o
 Run the experiments (about 5 minutes on 4 cores) and open the dashboard:
 
 ```bash
-python -m roguetrace.experiments --out results --processes 4
+python -m roguetrace.experiments --model v1 --processes 4   # writes results/runs/v1
 streamlit run roguetrace/dashboard/app.py
 ```
 
