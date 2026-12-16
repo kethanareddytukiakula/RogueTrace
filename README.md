@@ -1,111 +1,258 @@
 # RogueTrace
 
 RogueTrace finds a rogue ONU (an Optical Network Unit that transmits when it
-should not) on a Passive Optical Network. It treats the search as a series of
-small experiments: keep a probability for every ONU, run the test that teaches
-the most, and stop when the evidence is strong enough. This repository is the
-V1 implementation of the Nokia Ideathon 2026 proposal, built one module at a
-time.
+should not) on a Passive Optical Network. Once interference has been noticed,
+it treats the search as a series of small experiments: it keeps a probability
+for every explanation, runs the test expected to teach the most for the least
+disruption, and reports an ONU only when the evidence is strong and a
+confirmation test agrees. Otherwise it says it cannot decide and escalates.
 
-## Setup
+This repository is the **V1 implementation** of the Nokia Ideathon 2026
+proposal: a software simulation of one OLT port and one PON with at most one
+rogue ONU. The "AI" is probabilistic reasoning and Bayesian experimental
+design, not a neural network.
+
+## Install
+
+Python 3.11 or newer.
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-pytest
+python3 -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"                 # core + pytest + dashboard dependencies
+pytest                                  # full test suite
 ```
 
-## Module 1: belief engine (`roguetrace/beliefs.py`)
+`pip install -e .` installs only the core (NumPy, SciPy). `pip install -e ".[dashboard]"`
+adds Streamlit, Plotly and pandas for the dashboard.
 
-The belief engine answers one question: given the tests run so far, how likely
-is each explanation of the alarm?
-
-**Hypotheses.** Each one reads "ONU *i* is the rogue, it interferes in a
-fraction *d* of windows, and it does / does not obey commands". One extra
-hypothesis says "no rogue" (for example, a fibre fault).
-
-**Observation model** (proposal section 6). For a disable test on group *S*,
-with false-error rate ε and detection chance *q*, one window shows
-interference with probability
-
-| Situation | Probability |
-|---|---|
-| no rogue | ε |
-| rogue is in *S* and obeys | ε |
-| otherwise | 1 − (1 − ε)(1 − *d q*) |
-
-Over *k* independent windows the number of bad windows is binomial. Bayes'
-rule, P(H | E) = P(E | H) P(H) / P(E), then gives the new beliefs. Watching
-without disabling anyone is the same test with *S* empty.
+## Quick start
 
 ```python
-from roguetrace.beliefs import BeliefEngine
+from roguetrace.sim import PonSimulator, generate_scenario
+from roguetrace.detection import run_detector
+from roguetrace.environment import SimEnvironment
+from roguetrace.investigation import run_roguetrace
 
-eng = BeliefEngine(n_onus=4, eps=0.05, q=0.9)
-eng.update(disabled={1, 2}, k=4, positives=0)   # 4 quiet windows
-print(eng.onu_probabilities(), eng.p_no_rogue(), eng.p_disobedient())
+scenario = generate_scenario("random_intermittent", seed=100000, n_onus=16)
+sim = PonSimulator(scenario, run_seed=100000)
+alarm = run_detector(sim, eps=0.05)               # 1. interference detected
+outcome = run_roguetrace(SimEnvironment(sim))     # 2-6. investigate
+print(alarm.alarm, outcome.verdict, outcome.onu, outcome.reason, outcome.n_tests)
+print(scenario.rogue_onu)                         # hidden truth, for checking only
 ```
 
-### Where each number comes from
+Run the experiments (about 5 minutes on 4 cores) and open the dashboard:
 
-| Item | Source |
-|---|---|
-| Hypotheses: ONU *i* × activity rate *d* × obeys / does not obey, plus "no rogue" | Proposal |
-| Disable-test window probability (table above) | Proposal |
-| Binomial count over *k* independent windows; Bayes' rule | Proposal |
-| ε = 0.05, *q* = 0.9 (defaults) | Proposal worked example |
-| *d* grid {0.1, 0.3, 0.5, 0.9} | **Assumption** (`GUESS` in code) |
-| P(no rogue) = 0.05 before any test | **Assumption** |
-| P(rogue obeys) = 0.9 before any test | **Assumption** |
-| ONUs and *d* values equally likely before any test | **Assumption** |
-| Watching with nobody disabled = disable test with *S* empty | **Assumption** (follows from the formula) |
-| Log-space update | Implementation detail; same maths |
+```bash
+python -m roguetrace.experiments --out results --processes 4
+streamlit run roguetrace/dashboard/app.py
+```
 
-If the hypothesis list leaves out a class (no "no rogue", or no disobedient
-rogues), its prior mass goes to the classes that remain. For example, without
-disobedient hypotheses obedience is treated as known, as in the worked example.
+The dashboard opens at http://localhost:8501.
 
-### Limitations of the observation model
+## Architecture
 
-- **Windows are independent.** Bursty rogues or bursty background errors
-  break this, and the engine then becomes over-confident.
-- **ε and *q* are fixed and known.** A wrong ε or *q* can give confident wrong
-  answers; the proposal asks for model-mismatch tests later.
-- **At most one rogue**, and its *d* is one of the grid values. A real *d*
-  between grid points is approximated by the nearest ones.
-- **"Obeys" is all or nothing.** A rogue that obeys only sometimes is not
-  modelled.
-- **Only disable / observe tests.** Slot-based tests need their own
-  likelihood tables (proposal section 6) and are not in V1 module 1.
-- **A hypothesis with prior 0 stays at 0 forever**, whatever is observed.
-- **Disobedient rogues are hard to clear by design.** A disable test that
-  fails to stop interference cannot tell "not in the group" from "in the group
-  but ignoring commands", so the engine keeps both possibilities open.
+```
+ scenario generator ──► PON simulator ◄── test action ──┐
+   (hidden truth)       (window level)                  │
+                             │ observations only        │
+                             ▼                          │
+                      alarm stage ──► method ───────────┘
+                                       │   RogueTrace: belief engine → planner → stopping policy
+                                       │   baselines:  sequential / group testing / timeslot correlation
+                                       ▼
+                 shared safety filter + budgets (environment.py)
+                                       │
+                                       ▼
+                  outcome + step log ──► evaluation / dashboard
+```
 
-### Input checks
+Every method runs through the same environment (same scenarios, same random
+draws, same permitted actions and budgets), as the proposal's fairness rule
+requires. Methods only ever see observations; the hidden truth is read only
+for scoring.
 
-The engine raises `ValueError` for: `n_onus` < 1 or not an integer; ε, *q*,
-*d*, P(no rogue) or P(obey) outside [0, 1] or not finite; hypothesis or
-disabled ONU ids outside 1..N; duplicate hypotheses or *d* values; `k` < 1;
-`positives` outside 0..k; a custom prior that is negative, NaN, infinite or
-all zero; and an observation that every hypothesis says is impossible. A
-failed update leaves the beliefs unchanged.
+| Module | Code | What it does |
+|---|---|---|
+| 1. Belief engine | `roguetrace/beliefs.py` | Hypotheses (ONU × activity rate d × obeys / ignores, plus "no rogue"), the proposal's disable-test likelihood, binomial counts, log-space Bayes update, validated inputs. [Details](docs/belief-engine.md) |
+| 2. Scenario generator | `roguetrace/sim/scenario.py`, `activity.py` | Seeded scenarios: continuous, periodic, random intermittent, bursty, non-obedient rogues; fibre faults (feeder, drop); no rogue (normal network). [Details](docs/simulator.md) |
+| 3. PON simulator | `roguetrace/sim/simulator.py`, `actions.py`, `control.py` | One PON, window-level observations, all five proposal actions: observe, silent window, slot move, pause grants, disable group. |
+| Alarm stage | `roguetrace/detection.py` | "Interference is detected": raise an alarm when the errored-window count in the last 20 windows is beyond what noise explains. Not ML. |
+| Environment | `roguetrace/environment.py` | Safety filter and budgets shared by every method. |
+| 4. Baselines | `roguetrace/baselines.py` | Fixed-order sequential isolation with confirmation; group testing (binary splitting) with repeated windows; timeslot-correlation heuristic. |
+| 5. Planner and stopping | `roguetrace/planner.py`, `stopping.py`, `investigation.py` | Greedy score = H(now) − E[H(after)] − λ·cost; τ = 0.95 plus confirmation; escalation. |
+| Evaluation | `roguetrace/evaluation.py`, `experiments.py` | Tuning vs reporting seeds, 16 / 32 / 64 ONUs, proposal metrics with 95% intervals, calibration, model mismatch. |
+| 6. Dashboard | `roguetrace/dashboard/` | Streamlit app on real simulator runs and saved results. |
 
-### Numerical stability
+## How RogueTrace investigates (proposal section 7)
 
-Beliefs are kept as log-probabilities. Each update adds
-`scipy.stats.binom.logpmf` and normalises with `scipy.special.logsumexp`, so a
-long series of tests, or one test with thousands of windows, never underflows
-to all zeros. `engine.probs` gives ordinary probabilities when needed.
+1. Interference is detected in the simulator (alarm stage).
+2. Beliefs are set to the prior.
+3. The planner proposes a test and the safety filter checks it.
+4. The simulator runs it and returns observations.
+5. Beliefs are updated and logged.
+6. The stopping policy reports, escalates or repeats.
 
-**Tests** (`tests/test_beliefs.py`, 50 tests): the proposal's worked example
-(4 ONUs, d = 0.5, q = 0.9, ε = 0.05, disable ONUs 1 and 2 for 4 quiet windows
-gives 45.8 / 45.8 / 4.2 / 4.2 %), probabilities always sum to 1, a rogue that
-ignores the disable command is not cleared, "no rogue" wins when nothing is
-ever seen, every input check above, prior edge cases, 500 repeated tests
-matching one combined test, and an update where every likelihood underflows
-in ordinary floating point.
+**Planner.** Entropy over "who is responsible" (each ONU, or no rogue). For
+each candidate test the planner computes the expected entropy after seeing the
+result and subtracts λ × cost, where cost = 0.005 × duration (s) + 0.002 ×
+expected healthy ONU-seconds interrupted. Candidates: each single suspect, the
+two contiguous halves of the ranked suspect list, and passive observation, at
+4, 8 or 16 windows. `PlannerConfig(score="ratio")` ranks by gain ÷ cost
+instead.
 
-**Not in this module:** choosing the next test (planner), deciding when to
-stop, the simulator, baselines and the dashboard. Those are later modules.
+**Stopping.** A suspect whose probability reaches τ = 0.95 gets a
+confirmation test: disable it alone (interference should stop), then
+re-enable it and watch (interference should return). It is reported only if
+it is still above τ afterwards and the confirmation windows favour it by a
+Bayes factor of at least 3. RogueTrace escalates when P(no rogue) ≥ 0.9
+(verdict "no rogue"), P(does not obey) ≥ 0.8, beliefs stall for 8 tests, two
+confirmations fail, or a budget runs out (verdict "inconclusive").
+
+**Baselines** decide with a fixed rule: "interference present" means at least
+*m* errored windows out of *k*, with *m* the smallest count that noise alone
+reaches with probability ≤ α. Their *k* and α, and RogueTrace's λ and stall
+length, were tuned on tuning seeds.
+
+## Results
+
+From `results/REPORT.md` (generated by `python -m roguetrace.experiments`;
+raw rows in `results/trials.csv`). 8,400 reporting trials: 7 scenario kinds ×
+3 PON sizes × 4 methods × 100 seeds (seeds 100000–100099). Tuning used seeds
+0–29 at 16 ONUs. Rates in %, 95% Wilson intervals in brackets.
+
+| N | Method | Accuracy | False ID | Inconclusive | Tests | Time to decision (s) | Healthy disrupted ONU-s |
+|---|---|---|---|---|---|---|---|
+| 16 | RogueTrace | 59.1 (55–63) | **4.1** (3–6) | 36.7 | 10.1 | 117 | 187 |
+| 16 | Sequential isolation | 52.9 (49–57) | 34.0 (31–38) | 13.1 | 14.8 | 236 | 176 |
+| 16 | Group testing | 57.6 (54–61) | 10.4 (8–13) | 32.0 | 5.7 | 91 | 231 |
+| 16 | Timeslot correlation | 52.9 (49–57) | 34.6 (31–38) | 12.6 | 20.7 | 248 | 126 |
+| 32 | RogueTrace | 62.3 (59–66) | **4.3** (3–6) | 33.4 | 11.2 | 117 | 266 |
+| 32 | Sequential isolation | 49.3 (46–53) | 36.7 (33–40) | 14.0 | 22.0 | 352 | 288 |
+| 32 | Group testing | 58.1 (54–62) | 9.4 (7–12) | 32.4 | 6.7 | 107 | 484 |
+| 32 | Timeslot correlation | 48.9 (45–53) | 40.1 (37–44) | 11.0 | 25.9 | 311 | 189 |
+| 64 | RogueTrace | 55.9 (52–59) | **4.4** (3–6) | 39.7 | 10.9 | 101 | 282 |
+| 64 | Sequential isolation | 32.9 (29–36) | 41.3 (38–45) | 25.9 | 24.9 | 398 | 340 |
+| 64 | Group testing | 55.6 (52–59) | 10.0 (8–12) | 34.4 | 7.7 | 123 | 994 |
+| 64 | Timeslot correlation | 40.9 (37–45) | 42.7 (39–46) | 16.4 | 30.0 | 360 | 240 |
+
+What the numbers say, honestly:
+
+- **False identification is where RogueTrace clearly wins**: about 4% at every
+  size, against 9–10% for group testing and 34–43% for sequential isolation
+  and timeslot correlation. It pays for this with more inconclusive outcomes.
+- **Accuracy** is similar to group testing at every size and higher than the
+  one-at-a-time baselines, with the gap growing at 64 ONUs.
+- **The proposal's hypothesis is only partly supported.** On intermittent
+  rogues RogueTrace has the lowest false-identification rate, but group
+  testing needs fewer tests (5.8–7.7 vs 11.7–12.3) and the one-at-a-time
+  baselines disrupt fewer healthy ONU-seconds, at much higher false-ID rates.
+  RogueTrace disrupts far less than group testing at 32 and 64 ONUs.
+- **Alarm stage**: 95% of fault scenarios raise an alarm within about 30 s;
+  1–2% false alarms on clean networks.
+- **Calibration**: RogueTrace is overconfident. Reports stated at ≥ 0.999
+  were right 91% of the time (Brier 0.114). Of its 90 wrong reports, 58 are
+  drop fibre faults where it named the ONU behind the faulty drop (disabling
+  that ONU really does clear the errors) and 31 are bursty rogues (which break
+  the independent-window assumption).
+- **Model mismatch** (simulator ε = 0.1, q = 0.7; methods assume 0.05 and
+  0.9): RogueTrace keeps false IDs at 0–2% but accuracy drops (32% on random
+  intermittent, 14% on bursty); sequential isolation and timeslot correlation
+  reach 31–70% false IDs, group testing 7–17%.
+- **Non-obedient rogues** are never named by RogueTrace (it escalates, as the
+  proposal intends); baselines name the right ONU in at most 4% and a wrong
+  one in up to 51%.
+
+## Dashboard
+
+```bash
+pip install -e ".[dashboard]"
+python -m roguetrace.experiments --out results   # once, for the results tab (already committed)
+streamlit run roguetrace/dashboard/app.py
+```
+
+![Investigation view](docs/dashboard-investigation.png)
+
+- **Investigation**: pick N, scenario kind, seed and method in the sidebar.
+  The app runs the real alarm stage and method on the simulator. Shows the
+  verdict, network overview (ONU status, out-of-service ONUs, P(rogue)),
+  Bayesian beliefs over time, every ONU's probability by test, the
+  investigation history, and the planner's ranked candidate tests (expected
+  gain, cost, score) before each test. A replay slider steps through the
+  investigation. "Reveal ground truth" shows the hidden rogue.
+- **Compare methods**: all four methods on the same scenario and draws.
+- **Experiment results**: accuracy, false ID, inconclusive, tests,
+  disruption, per-kind breakdown, alarm stage, calibration and model mismatch,
+  read from `results/`. Set `ROGUETRACE_RESULTS` to read another folder.
+
+## Assumptions (not from the proposal)
+
+Every one is marked `GUESS` or `ASSUMPTION` in the code.
+
+- Belief engine: d grid {0.1, 0.3, 0.5, 0.9}; P(no rogue) = 0.05 and
+  P(obeys) = 0.9 before any test; ε = 0.05, q = 0.9 (the proposal's example values).
+- Simulator: 1-second windows, scenario parameter ranges, emission modes and
+  their damage rules, no re-ranging delay (see [docs/simulator.md](docs/simulator.md)).
+- Alarm: 20-window sliding count, false-alarm level 0.001 per check, 200-window horizon.
+- Safety filter: at most half of the ONUs out of service in one test (silent
+  windows excepted). Budgets: 30 + N tests, 600 s, 20 × N disrupted ONU-seconds.
+- Planner: cost weights, test lengths {4, 8, 16}, suspect list (ONUs ≥ 0.1%
+  and ≥ 25% of the top suspect).
+- Stopping: confirmation design, Bayes factor ≥ 3, no-rogue 0.9, disobedient
+  0.8, stall rule (8 tests without +0.02 confidence or −0.1 bit entropy), two
+  failed confirmations.
+- Evaluation: identification runs in every trial, even when the alarm did not
+  fire; tuning objective = accuracy − 3 × false-ID rate − 0.001 × tests.
+
+## Known limitations
+
+- **Slot moves, silent windows and pause grants are simulated but not used by
+  the planner.** The proposal gives a likelihood only for disable tests and
+  says slot-based tests need their own likelihood tables generated in the
+  simulator. V1 planner candidates are disable tests and observation; slot
+  moves are used by the timeslot-correlation baseline.
+- The belief model assumes independent windows and known ε and q. Bursty,
+  periodic and mismatched scenarios break this and lower accuracy.
+- A drop fibre fault looks exactly like an obedient rogue to disable tests,
+  so about 20% of fibre-fault scenarios end with that ONU named (every
+  RogueTrace false ID on fibre faults was of this kind).
+- Reported confidence is too high (see calibration above).
+- Results hold only inside the simulator. No OLT, ONU or field data was used,
+  and whether a real OLT can safely perform each action still needs a PON expert.
+- Window-level simulation only: no frame timing, ranging or burst overhead.
+- At most one rogue; multiple rogues are out of V1 scope.
+
+## Future work (outside V1)
+
+- **Probe-aware attackers**: rogues that watch the broadcast control signals
+  and go quiet during tests or frame another ONU. The simulator's
+  `WindowContext` is the extension point; an experimental patch and a planned
+  "RT vs RT-PA" comparison will come after V1 is reviewed.
+- **ML-based alarm detection** in place of the threshold rule.
+- **Frame-level SimPy simulation** with grants, ranging and burst timing.
+- Likelihood tables for slot moves, silent windows and pause grants, built
+  from the simulator, so the planner can use them.
+- Better calibration (for example a "drop fault" hypothesis and a bursty
+  activity model), multi-step lookahead, and sensitivity analysis.
+
+## Layout
+
+```
+roguetrace/
+  beliefs.py         Module 1: belief engine
+  sim/               Modules 2-3: activity patterns, scenarios, actions, control state, simulator
+  detection.py       alarm stage
+  environment.py     safety filter, budgets, step log
+  baselines.py       Module 4
+  planner.py         Module 5: greedy planner and cost model
+  stopping.py        Module 5: tau, confirmation, escalation
+  investigation.py   Module 5: the investigation loop
+  outcome.py         common result type
+  evaluation.py      trials, scoring, statistics, tuning
+  experiments.py     the full experiment run -> results/
+  dashboard/         Module 6: data.py (no Streamlit) and app.py
+tests/               unit and integration tests (tests/sim for the simulator)
+results/             REPORT.md, summary.json, trials.csv from the last full run
+docs/                belief-engine.md, simulator.md
+```
