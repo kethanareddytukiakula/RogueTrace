@@ -169,6 +169,11 @@ class BeliefEngine:
         if len(set(hyps)) != len(hyps):
             raise ValueError("hypotheses contain duplicates")
         self.hypotheses = hyps
+        # Flat arrays for vectorised likelihoods. ONU id 0 marks "no rogue".
+        self._onu = np.array([0 if h.is_no_rogue else h.onu for h in hyps], dtype=int)
+        self._d = np.array([h.d for h in hyps], dtype=float)
+        self._obeys = np.array([h.obeys for h in hyps], dtype=bool)
+        self._is_none = self._onu == 0
 
         p = uniform_prior(hyps) if prior is None else np.asarray(prior, dtype=float)
         if p.shape != (len(hyps),) or not np.all(np.isfinite(p)) or np.any(p < 0) or p.sum() <= 0:
@@ -180,11 +185,13 @@ class BeliefEngine:
     def probs(self) -> np.ndarray:
         return np.exp(self.log_probs)
 
-    def _check_test(self, disabled: Iterable[int], k: int, positives: int) -> frozenset[int]:
+    def _check_counts(self, k: int, positives: int) -> None:
         k = _check_int("k", k, 1)
         positives = _check_int("positives", positives, 0)
         if positives > k:
             raise ValueError(f"positives ({positives}) cannot exceed k ({k})")
+
+    def _check_group(self, disabled: Iterable[int]) -> frozenset[int]:
         group = frozenset(disabled)
         for onu in group:
             _check_int("disabled ONU id", onu, 1)
@@ -192,11 +199,25 @@ class BeliefEngine:
                 raise ValueError(f"disabled ONU id {onu} is outside 1..{self.n_onus}")
         return group
 
+    def window_probabilities(self, disabled: Iterable[int]) -> np.ndarray:
+        """Per-window interference probability under every hypothesis (vectorised
+        version of :func:`window_probability`)."""
+        group = self._check_group(disabled)
+        in_group = np.isin(self._onu, list(group)) if group else np.zeros(len(self._onu), bool)
+        stopped = self._is_none | (in_group & self._obeys)
+        active = 1.0 - (1.0 - self.eps) * (1.0 - self._d * self.q)
+        return np.where(stopped, self.eps, active)
+
     def log_likelihood(self, disabled: Iterable[int], k: int, positives: int) -> np.ndarray:
         """log P(positives bad windows out of k | H) for every hypothesis (binomial)."""
-        group = self._check_test(disabled, k, positives)
-        p = np.array([window_probability(h, group, self.eps, self.q) for h in self.hypotheses])
-        return binom.logpmf(positives, k, p)
+        self._check_counts(k, positives)
+        return binom.logpmf(positives, k, self.window_probabilities(disabled))
+
+    def outcome_matrix(self, disabled: Iterable[int], k: int) -> np.ndarray:
+        """P(x bad windows | H) for x = 0..k (rows) and every hypothesis (columns)."""
+        k = _check_int("k", k, 1)
+        p = self.window_probabilities(disabled)
+        return binom.pmf(np.arange(k + 1)[:, None], k, p[None, :])
 
     def likelihood(self, disabled: Iterable[int], k: int, positives: int) -> np.ndarray:
         """P(positives bad windows out of k | H) for every hypothesis."""
@@ -213,22 +234,48 @@ class BeliefEngine:
     # ---- read-outs -------------------------------------------------------
     def onu_probabilities(self) -> dict[int, float]:
         """P(ONU i is the rogue), summed over d and obedience."""
-        out = {i: 0.0 for i in range(1, self.n_onus + 1)}
-        for h, p in zip(self.hypotheses, self.probs):
-            if not h.is_no_rogue:
-                out[h.onu] += float(p)
-        return out
+        arr = self.onu_array()
+        return {i: float(arr[i - 1]) for i in range(1, self.n_onus + 1)}
+
+    def onu_array(self, probs: np.ndarray | None = None) -> np.ndarray:
+        """Same as onu_probabilities, as an array: entry i is ONU i + 1."""
+        p = self.probs if probs is None else probs
+        return np.bincount(self._onu, weights=p, minlength=self.n_onus + 1)[1:]
+
+    def culprit_distribution(self, probs: np.ndarray | None = None) -> np.ndarray:
+        """P(responsible) for ONU 1..N, then "no rogue" last."""
+        p = self.probs if probs is None else probs
+        return np.bincount(self._onu, weights=p, minlength=self.n_onus + 1)[np.r_[1 : self.n_onus + 1, 0]]
 
     def p_no_rogue(self) -> float:
-        return float(sum(p for h, p in zip(self.hypotheses, self.probs) if h.is_no_rogue))
+        return float(self.probs[self._is_none].sum())
 
     def p_disobedient(self) -> float:
-        return float(
-            sum(p for h, p in zip(self.hypotheses, self.probs) if not h.is_no_rogue and not h.obeys)
-        )
+        return float(self.probs[~self._is_none & ~self._obeys].sum())
 
-    def entropy_bits(self) -> float:
+    def top_suspect(self) -> tuple[int, float]:
+        """(ONU id, probability) of the most likely rogue ONU."""
+        arr = self.onu_array()
+        i = int(np.argmax(arr))
+        return i + 1, float(arr[i])
+
+    def ranked_suspects(self) -> list[int]:
+        """ONU ids, most likely rogue first (ties keep id order)."""
+        return [int(i) + 1 for i in np.argsort(-self.onu_array(), kind="stable")]
+
+    def copy(self) -> "BeliefEngine":
+        other = object.__new__(BeliefEngine)
+        other.__dict__.update(self.__dict__)
+        other.log_probs = self.log_probs.copy()
+        return other
+
+    def entropy_bits(self, probs: np.ndarray | None = None) -> float:
         """Uncertainty (bits) over "who is responsible", no-rogue included."""
-        dist = np.array([*self.onu_probabilities().values(), self.p_no_rogue()])
-        dist = dist[dist > 0]
-        return float(-(dist * np.log2(dist)).sum())
+        return entropy_bits(self.culprit_distribution(probs))
+
+
+def entropy_bits(dist: np.ndarray) -> float:
+    """Shannon entropy H = -sum p log2 p of a probability vector (0 log 0 = 0)."""
+    dist = np.asarray(dist, dtype=float)
+    dist = dist[dist > 0]
+    return float(-(dist * np.log2(dist)).sum())
