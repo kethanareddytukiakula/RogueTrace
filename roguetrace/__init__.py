@@ -9,6 +9,8 @@ Packages and modules (V1):
 - ``roguetrace.planner``, ``roguetrace.stopping``, ``roguetrace.investigation``  Module 5
 - ``roguetrace.evaluation``, ``roguetrace.experiments``  reproducible evaluation
 - ``roguetrace.dashboard``     Module 6, Streamlit dashboard
+- ``roguetrace.models``        named model versions (v1, v1.1)
+- ``roguetrace.calibration``   calibration metrics and simulation-based calibration (V1.1 Stage 2)
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0.dev2"  # V1.1 Stage 2 checkpoint; v1.0.0 is the frozen V1
