@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .beliefs import BeliefEngine, build_hypotheses, uniform_prior, DEFAULT_D_GRID, DEFAULT_P_NO_ROGUE, DEFAULT_P_OBEY
 from .environment import ActionRefused, SimEnvironment
+from .models import DEFAULT_MODEL, get_model
 from .outcome import INCONCLUSIVE, NO_ROGUE, ROGUE, Outcome, finish
 from .planner import GreedyPlanner, PlannerConfig, belief_evidence
 from .sim import Action
@@ -39,6 +40,10 @@ class RogueTraceConfig:
     p_obey: float = DEFAULT_P_OBEY
     planner: PlannerConfig = field(default_factory=PlannerConfig)
     stopping: StoppingConfig = field(default_factory=StoppingConfig)
+    model: str = DEFAULT_MODEL  # "v1" or "v1.1", see roguetrace.models
+
+    def __post_init__(self) -> None:
+        get_model(self.model)  # raises on an unknown model name
 
 
 def make_belief(n_onus: int, cfg: RogueTraceConfig) -> BeliefEngine:
