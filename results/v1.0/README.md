@@ -16,3 +16,33 @@ then `python -m roguetrace.experiments --out <folder>`. Same seeds (tuning
 0..29, reporting 100000..100099), same 8,400 + 1,200 trials.
 `tests/test_reproducibility.py` re-runs a fixed sample of rows and checks
 they match `trials.csv` exactly.
+
+## Line endings (Windows)
+
+`.gitattributes` marks `results/**` as binary-safe (`-text`) so Git never
+converts line endings here. A checkout made before that file existed, with
+`core.autocrlf=true`, has CRLF line endings in `REPORT.md` and
+`summary.json` and fails the hash test (the test says so). Fix the working
+copy without touching the repository:
+
+```bash
+git rm --cached -r -q results/v1.0 && git checkout -- results/v1.0
+```
+
+## Numerical environment (known limitation)
+
+The trial rows reproduce exactly in the environment that produced them
+(Linux x86-64, Python 3.13.18, SciPy 1.18.1, NumPy 2.5.x; checked again with
+NumPy 2.5.3). They may not reproduce on another CPU or library build. V1's
+planner and suspect ranking break exact or near-exact ties between scores by
+whichever value comes out larger in the last bit. Rounding at that level
+differs between builds, so some trials take a different path elsewhere. For
+example, periodic seed 100003 at 16 ONUs ends `beliefs_stalled` here and
+`budget_used_up` on another machine.
+
+Measured here (diagnostic): adding ~1e-16 relative noise to the beliefs
+changed the path of 242 of 700 RogueTrace trials at 16 ONUs and the scored
+result of 60. Breaking ties explicitly (scores within 1e-12 count as equal)
+removes that sensitivity (0 of 700), but it changes 459 of the 2,100 frozen
+RogueTrace rows in this environment. It would therefore define a new
+baseline, not reproduce this one. It has not been applied.

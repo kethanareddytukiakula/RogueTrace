@@ -24,7 +24,16 @@ V1_COLUMNS = (
 
 @pytest.mark.parametrize("name", sorted(FROZEN_SHA256))
 def test_frozen_files_unchanged(name):
-    assert hashlib.sha256((FROZEN_RESULTS / name).read_bytes()).hexdigest() == FROZEN_SHA256[name]
+    data = (FROZEN_RESULTS / name).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != FROZEN_SHA256[name]:
+        lf = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+        hint = (
+            " The file differs only by CRLF line endings: Git converted it on checkout. "
+            "Re-check it out with .gitattributes in place (see results/v1.0/README.md)."
+            if lf == FROZEN_SHA256[name] else ""
+        )
+        pytest.fail(f"{name}: SHA-256 {digest} != frozen {FROZEN_SHA256[name]}.{hint}")
 
 
 def _tuned():
