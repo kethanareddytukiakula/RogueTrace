@@ -114,11 +114,29 @@ def run_trial(
         "disrupted_onu_s": out.disrupted_onu_s,
         "healthy_disrupted_onu_s": out.healthy_disrupted_onu_s,
         "confidence": out.confidence,
+        # V1.1 Stage 2 additions (RogueTrace only, None for baselines):
+        # the model version, and P(true culprit) in the final belief, where the
+        # true culprit of a fibre-fault or no-rogue scenario is "no rogue".
+        "model": cfgs.roguetrace.model if method == "roguetrace" else None,
+        "p_truth": p_truth_at_stop(out, sc.rogue_onu, n_onus),
     }
     if keep_outcome:
         rec["_outcome"] = out
         rec["_scenario"] = sc
     return rec
+
+
+def p_truth_at_stop(outcome: Outcome, rogue_onu: int | None, n_onus: int) -> float | None:
+    """P(true culprit) in the last recorded belief (ONU 1..N, then "no rogue").
+
+    Defined for every RogueTrace trial, reported or not. For fibre-fault and
+    no-rogue scenarios the true culprit is "no rogue" (no ONU at fault), the
+    only V1 hypothesis that does not blame an ONU.
+    """
+    if not outcome.belief_history:
+        return None
+    final = outcome.belief_history[-1]
+    return float(final[n_onus if rogue_onu is None else rogue_onu - 1])
 
 
 def run_trials(
