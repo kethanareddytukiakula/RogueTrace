@@ -49,7 +49,7 @@ class RogueTraceConfig:
 def make_belief(n_onus: int, cfg: RogueTraceConfig) -> BeliefEngine:
     hyps = build_hypotheses(n_onus, d_values=cfg.d_values)
     prior = uniform_prior(hyps, p_no_rogue=cfg.p_no_rogue, p_obey=cfg.p_obey)
-    return BeliefEngine(n_onus, eps=cfg.eps, q=cfg.q, hypotheses=hyps, prior=prior)
+    return BeliefEngine(n_onus, eps=cfg.eps, q=cfg.q, hypotheses=hyps, prior=prior, tie_tol=get_model(cfg.model).tie_tol)
 
 
 def _observe(belief: BeliefEngine, env: SimEnvironment, action: Action, purpose: str, **extra) -> tuple[frozenset[int], int, int]:

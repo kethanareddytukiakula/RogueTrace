@@ -40,6 +40,38 @@ DEFAULT_EPS = 0.05
 DEFAULT_Q = 0.9
 
 
+# Tie-breaking (V1.0.1). When RogueTrace ranks suspects or candidate tests,
+# values closer than TIE_TOL count as tied, and ties are broken by a fixed
+# order (lower ONU id, earlier candidate), never by floating-point rounding
+# noise, which differs between CPUs and library builds (~1e-16 relative).
+# LEGACY_TIE_TOL = 0 reproduces V1.0 exactly: only bit-identical values tie,
+# so near-ties are decided by rounding, as in the frozen results/v1.0.
+TIE_TOL = 1e-12
+LEGACY_TIE_TOL = 0.0
+
+
+def order_desc(values: Sequence[float], tol: float = TIE_TOL) -> list[int]:
+    """Indices of ``values`` from largest to smallest, platform-independently.
+
+    Values within ``tol`` of the largest value in their group are treated as
+    equal and keep their index order. With exact ties this is the same as a
+    stable descending sort; with rounding-level near-ties it no longer depends
+    on which of two "equal" numbers came out a few ulps larger.
+    """
+    vals = [float(v) for v in values]
+    by_value = sorted(range(len(vals)), key=lambda i: -vals[i])  # stable
+    out: list[int] = []
+    i = 0
+    while i < len(by_value):
+        lead = vals[by_value[i]]
+        j = i
+        while j < len(by_value) and vals[by_value[j]] >= lead - tol:
+            j += 1
+        out.extend(sorted(by_value[i:j]))
+        i = j
+    return out
+
+
 # ---- validation helpers -----------------------------------------------------
 def _check_int(name: str, value: object, minimum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, Integral) or value < minimum:
@@ -154,8 +186,12 @@ class BeliefEngine:
         q: float = DEFAULT_Q,
         hypotheses: Sequence[Hypothesis] | None = None,
         prior: Sequence[float] | np.ndarray | None = None,
+        tie_tol: float = LEGACY_TIE_TOL,
     ) -> None:
         self.n_onus = _check_int("n_onus", n_onus, 1)
+        if not (isinstance(tie_tol, Real) and 0.0 <= tie_tol < 1e-6):
+            raise ValueError("tie_tol must be in [0, 1e-6)")
+        self.tie_tol = float(tie_tol)  # see TIE_TOL; 0 = V1.0 behaviour
         self.eps = _check_unit("eps", eps)
         self.q = _check_unit("q", q)
         hyps = build_hypotheses(n_onus) if hypotheses is None else list(hypotheses)
@@ -256,12 +292,12 @@ class BeliefEngine:
     def top_suspect(self) -> tuple[int, float]:
         """(ONU id, probability) of the most likely rogue ONU."""
         arr = self.onu_array()
-        i = int(np.argmax(arr))
+        i = order_desc(arr, self.tie_tol)[0]  # tie-safe argmax: lowest ONU id among (near-)equal maxima
         return i + 1, float(arr[i])
 
     def ranked_suspects(self) -> list[int]:
         """ONU ids, most likely rogue first (ties keep id order)."""
-        return [int(i) + 1 for i in np.argsort(-self.onu_array(), kind="stable")]
+        return [i + 1 for i in order_desc(self.onu_array(), self.tie_tol)]
 
     def copy(self) -> "BeliefEngine":
         other = object.__new__(BeliefEngine)

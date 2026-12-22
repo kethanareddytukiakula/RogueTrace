@@ -25,7 +25,7 @@ from typing import Callable, Sequence
 
 import numpy as np
 
-from .beliefs import BeliefEngine, entropy_bits
+from .beliefs import BeliefEngine, entropy_bits, order_desc
 from .sim import Action, DisableGroup, PassiveObserve
 
 
@@ -144,7 +144,9 @@ class GreedyPlanner:
     def rank(self, belief: BeliefEngine, allowed: Callable[[Action], bool] = lambda a: True) -> list[ScoredTest]:
         h_now = belief.entropy_bits()
         scored = [self.score(belief, a, h_now) for a in candidate_actions(belief, self.cfg) if allowed(a)]
-        return sorted(scored, key=lambda s: s.score, reverse=True)
+        # Tie-safe ranking: scores within TIE_TOL keep candidate order, so the
+        # choice never depends on floating-point rounding noise.
+        return [scored[i] for i in order_desc([s.score for s in scored], belief.tie_tol)]
 
     def propose(self, belief: BeliefEngine, allowed: Callable[[Action], bool] = lambda a: True) -> ScoredTest | None:
         ranked = self.rank(belief, allowed)
