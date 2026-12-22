@@ -44,6 +44,8 @@ class ModelSpec:
 
 
 _V1_COVERED = ("continuous", "periodic", "random_intermittent", "non_obedient", "no_rogue")
+# Stage 3 adds fibre-fault mechanisms; bursty activity (correlated windows) is still not covered.
+_V11_COVERED = _V1_COVERED + ("fibre_fault",)
 
 MODELS: dict[str, ModelSpec] = {
     MODEL_V1: ModelSpec(
@@ -62,9 +64,10 @@ MODELS: dict[str, ModelSpec] = {
     ),
     MODEL_V11: ModelSpec(
         MODEL_V11,
-        "V1.1 reliability model: v1.0.1 plus the stage changes listed in docs/v1.1-plan.md",
-        _V1_COVERED,
-        stage=2,
+        "V1.1 reliability model: v1.0.1 plus Stage 3 (drop, feeder and grant-tied hypotheses; "
+        "pause-grant and silent-window tests; 'ONU or its drop fibre' escalation)",
+        _V11_COVERED,
+        stage=3,
         tie_tol=1e-12,
     ),
 }

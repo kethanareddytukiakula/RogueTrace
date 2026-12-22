@@ -26,6 +26,9 @@ class Outcome:
     steps: list[StepRecord] = field(default_factory=list)
     # RogueTrace only: culprit distribution (ONU 1..N, then no rogue) before any test and after each.
     belief_history: list[list[float]] | None = None
+    # RogueTrace V1.1 only: where the evidence points ("branch:i", "feeder" or "none") and its probability.
+    location_hint: str | None = None
+    location_prob: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

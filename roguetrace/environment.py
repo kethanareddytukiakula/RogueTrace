@@ -102,12 +102,18 @@ class SafetyFilter:
 
     permitted: frozenset[str] = frozenset(ACTION_KINDS.values())
     max_ungranted_fraction: float = 0.5
+    # V1.1 Stage 3. GUESS: a silent window takes every ONU off the air, so it
+    # must stay brief (proposal Table 2: "grant nothing briefly"): at most 4
+    # windows (4 s with 1 s windows) per test.
+    max_silent_windows: int = 4
 
     def check(self, action: Action, n_onus: int) -> str | None:
         """None if allowed, else the reason it is refused."""
         kind = action_kind(action)
         if kind not in self.permitted:
             return f"{kind} is not a permitted action"
+        if kind == "silent_window" and action.windows > self.max_silent_windows:
+            return f"silent windows are limited to {self.max_silent_windows} windows"
         if kind != "silent_window" and ungranted_onus(action, n_onus) > self.max_ungranted_fraction * n_onus:
             return f"would take more than {self.max_ungranted_fraction:.0%} of ONUs offline"
         return None
