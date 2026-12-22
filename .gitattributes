@@ -1,0 +1,5 @@
+# Frozen and generated results are compared byte-for-byte (SHA-256) by
+# tests/test_reproducibility.py. Never let Git convert their line endings on
+# checkout (for example core.autocrlf=true on Windows turns LF into CRLF in
+# REPORT.md and summary.json, which changes their hashes).
+results/** -text
