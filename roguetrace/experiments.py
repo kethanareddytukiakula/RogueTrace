@@ -58,6 +58,9 @@ SIZES = (16, 32, 64)
 MISMATCH = {"sim_eps": 0.10, "sim_q": 0.7}          # methods still assume eps = 0.05, q = 0.9
 MISMATCH_KINDS = ("random_intermittent", "bursty", "no_rogue")
 FROZEN_RESULTS = Path(__file__).resolve().parent.parent / "results" / "v1.0"
+# The v1.0.1 baseline (explicit tie-breaking), generated once with --model v1.0.1 and then kept fixed.
+BASELINE_V101 = Path(__file__).resolve().parent.parent / "results" / "v1.0.1"
+PROTECTED_RESULTS = (FROZEN_RESULTS, BASELINE_V101)
 # Simulation-based calibration runs (fixed seeds; see roguetrace.calibration).
 SBC_RUNS = {
     "random tests, N=4": SBCConfig(n_onus=4, draws=2000, mode="random", seed=20261216),
@@ -212,8 +215,9 @@ def main(argv: list[str] | None = None) -> int:
         args.seeds, args.tuning_seeds = 3, 2
     model = get_model(args.model).name
     out = Path(args.out) if args.out else Path("results") / "runs" / model
-    if out.resolve() == FROZEN_RESULTS or FROZEN_RESULTS in out.resolve().parents:
-        p.error(f"{FROZEN_RESULTS} holds the frozen V1.0 results and is never written")
+    for protected in PROTECTED_RESULTS:
+        if out.resolve() == protected or protected in out.resolve().parents:
+            p.error(f"{protected} holds a fixed baseline (results/v1.0 or results/v1.0.1) and is never written")
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     log = lambda msg: print(f"[{time.time() - t0:7.1f}s] {msg}", flush=True)
