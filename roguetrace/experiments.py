@@ -25,8 +25,10 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import platform
 import time
+from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,7 @@ from . import __version__
 from .baselines import BaselineConfig
 from .calibration import SBCConfig, calibration_report, run_sbc
 from .evaluation import (
+    CATEGORIES,
     KINDS,
     METHODS,
     REPORTING_SEEDS,
@@ -48,6 +51,7 @@ from .evaluation import (
     run_trials,
     summarise,
     tune,
+    wilson,
 )
 from .investigation import RogueTraceConfig, make_belief
 from .models import DEFAULT_MODEL, MODELS, get_model
@@ -152,6 +156,7 @@ def write_report(out: Path, meta: dict, summary: dict) -> None:
     md.append(f"{cal['reports']} reports, Brier score {cal['brier']:.4f}.\n")
     md.append(_table([[b["bin"], str(b["reports"]), f"{b['mean_confidence']:.4f}", f"{100 * b['observed_accuracy']:.1f}"] for b in cal["bins"]],
                      ["Stated confidence", "Reports", "Mean stated", "Observed accuracy %"]) + "\n")
+    _write_stage3(md, summary)
     _write_calibration_v11(md, summary)
     md.append(f"## Model mismatch (16 ONUs; simulator eps={MISMATCH['sim_eps']}, q={MISMATCH['sim_q']}; methods assume eps=0.05, q=0.9)\n")
     rows = []
@@ -161,6 +166,64 @@ def write_report(out: Path, meta: dict, summary: dict) -> None:
             rows.append([kind, m, _fmt_rate(s, "correct"), _fmt_rate(s, "false_id"), _fmt_mean(s, "n_tests")])
     md.append(_table(rows, ["Kind", "Method", "Accuracy %", "False ID %", "Tests"]) + "\n")
     (out / "REPORT.md").write_text("\n".join(md))
+
+
+def fibre_attribution(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per method and fibre-fault category, over all sizes: how often an ONU was blamed
+    (misattribution), how often it was the drop's own ONU, and (RogueTrace v1.1) how often
+    the location hint pointed at the right place."""
+    out: dict[str, Any] = {}
+    for m in METHODS:
+        out[m] = {}
+        for cat in ("drop_fault", "feeder_fault"):
+            g = [r for r in records if r["method"] == m and r["category"] == cat]
+            n = len(g)
+            blamed = sum(r["verdict"] == "rogue" for r in g)
+            own = sum(r["verdict"] == "rogue" and r["named_onu"] == r["fault_onu"] for r in g)
+            want = (lambda r: r["location_hint"] == f"branch:{r['fault_onu']}") if cat == "drop_fault" else (lambda r: r["location_hint"] == "feeder")
+            hinted = [r for r in g if r.get("location_hint")]
+            out[m][cat] = {"trials": n, "onu_blamed": blamed, "onu_blamed_rate": blamed / n if n else math.nan,
+                           "onu_blamed_ci": wilson(blamed, n), "own_onu_blamed": own,
+                           "hint_trials": len(hinted), "hint_correct": sum(want(r) for r in hinted)}
+    return out
+
+
+def _write_stage3(md: list[str], summary: dict) -> None:
+    """V1.1 Stage 3 sections: results by hidden fault category and fibre-fault attribution."""
+    md.append("## Results by hidden fault category (all sizes pooled per N)\n")
+    md.append("Category is ground truth used only for scoring: drop and feeder fibre faults are split, and rogues are "
+              "split into grant-independent (always-on, out-of-slot), grant-tied and non-obedient.\n")
+    for n in SIZES:
+        md.append(f"### {n} ONUs\n")
+        rows = []
+        for c in CATEGORIES:
+            for m in METHODS:
+                s = summary["by_category"][f"{n}"][c].get(m)
+                if not s:
+                    continue
+                rows.append([c, m, str(s["trials"]), _fmt_rate(s, "correct"), _fmt_rate(s, "false_id"), _fmt_rate(s, "inconclusive"),
+                             _fmt_mean(s, "n_tests"), _fmt_mean(s, "time_to_decision_s"), _fmt_mean(s, "healthy_disrupted_onu_s")])
+        md.append(_table(rows, ["Category", "Method", "Trials", "Accuracy %", "False ID %", "Inconclusive %", "Tests",
+                                "Time to decision s", "Healthy disrupted ONU-s"]) + "\n")
+    md.append("## Fibre-fault attribution (all sizes)\n")
+    md.append("ONU blamed = an ONU was named although the fault is in the fibre (misattribution). Location hint "
+              "(RogueTrace v1.1 only): the fault location the final belief points to.\n")
+    rows = []
+    for m, cats in summary["fibre_attribution"].items():
+        for cat, a in cats.items():
+            lo, hi = a["onu_blamed_ci"]
+            hint = f"{a['hint_correct']} / {a['hint_trials']}" if a["hint_trials"] else "-"
+            rows.append([m, cat, str(a["trials"]), f"{a['onu_blamed']} ({100 * a['onu_blamed_rate']:.1f}%, {100 * lo:.0f}-{100 * hi:.0f})",
+                         str(a["own_onu_blamed"]) if cat == "drop_fault" else "-", hint])
+    md.append(_table(rows, ["Method", "Fault", "Trials", "ONU blamed (95% CI)", "Named the drop's own ONU", "Location hint correct"]) + "\n")
+    md.append("## Stopping reasons\n")
+    reasons = sorted({r for n in summary["stopping_reasons"].values() for m in n.values() for r in m})
+    rows = []
+    for n in SIZES:
+        for m in METHODS:
+            c = summary["stopping_reasons"][f"{n}"][m]
+            rows.append([str(n), m] + [str(c.get(r, 0)) for r in reasons])
+    md.append(_table(rows, ["N", "Method"] + reasons) + "\n")
 
 
 def _write_calibration_v11(md: list[str], summary: dict) -> None:
@@ -208,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=DEFAULT_MODEL, choices=sorted(MODELS), help="RogueTrace model version")
     p.add_argument("--seeds", type=int, default=100, help="reporting seeds per (kind, N, method)")
     p.add_argument("--tuning-seeds", type=int, default=30)
+    p.add_argument("--seed-start", type=int, default=REPORTING_SEEDS[0],
+                   help="first reporting seed (default 100000); e.g. 100500 for an independent validation run")
     p.add_argument("--processes", type=int, default=4)
     p.add_argument("--quick", action="store_true", help="tiny run for smoke testing")
     args = p.parse_args(argv)
@@ -223,7 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     log = lambda msg: print(f"[{time.time() - t0:7.1f}s] {msg}", flush=True)
 
     tuning_seeds = list(TUNING_SEEDS)[: args.tuning_seeds]
-    report_seeds = list(REPORTING_SEEDS)[: args.seeds]
+    report_seeds = list(range(args.seed_start, args.seed_start + args.seeds))
+    if not set(report_seeds) <= set(REPORTING_SEEDS):
+        p.error(f"reporting seeds must lie in {REPORTING_SEEDS.start}..{REPORTING_SEEDS.stop - 1}")
 
     # 1. tuning
     tuned: dict[str, MethodConfigs] = {}
@@ -272,6 +339,17 @@ def main(argv: list[str] | None = None) -> int:
         summary["intermittent"][f"{n}"] = {m: summarise(v) for (m,), v in group_by(inter, "method").items()}
         # Detection is the same for every method (same scenario and draws): use one method's rows.
         summary["detection"][f"{n}"] = detection_summary([r for r in rn if r["method"] == METHODS[0]])
+    # V1.1 Stage 3: hidden fault category (drop / feeder / grant-tied ...), all sizes and per size.
+    summary["by_category"] = {
+        f"{n}": {c: {m: summarise(v) for (m,), v in group_by([r for r in records if r["n_onus"] == n and r["category"] == c], "method").items()}
+                 for c in CATEGORIES}
+        for n in SIZES
+    }
+    summary["fibre_attribution"] = fibre_attribution(records)
+    summary["stopping_reasons"] = {
+        f"{n}": {m: dict(sorted(Counter(r["reason"] for r in records if r["n_onus"] == n and r["method"] == m).items())) for m in METHODS}
+        for n in SIZES
+    }
     summary["calibration"] = calibration([r for r in records if r["method"] == "roguetrace"])
     summary["calibration_v11"] = calibration_report(records, get_model(model).covered_kinds)
     rt_cfg = tuned["roguetrace"].roguetrace

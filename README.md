@@ -19,7 +19,7 @@ design, not a neural network.
 > |---|---|---|
 > | `v1` | V1.0 exactly as merged in PR 1 (tag `v1.0.0`). Breaks score ties by last-bit rounding, so a few test sequences differ between machines | `results/v1.0/` (frozen) |
 > | `v1.0.1` | V1 with explicit tie-breaking (values within 1e-12 tie, lowest index wins). Same model otherwise; reproducible across numerical environments | `results/v1.0.1/` (fixed baseline for V1.1) |
-> | `v1.1` | Work in progress; adds calibration measurement and later stages | `results/runs/v1.1/` |
+> | `v1.1` | Work in progress. Stage 3: drop-fibre, feeder and grant-tied hypotheses, pause-grant and silent-window tests ([report](docs/v1.1-stage3-report.md)) | `results/runs/v1.1/`, validation seeds in `results/runs/v1.1-validation/` |
 >
 > `results/v1.0.1/README.md` explains why 459 RogueTrace rows (408 of 2,100
 > main-study plus 51 of 300 model-mismatch rows) differ from V1.0.

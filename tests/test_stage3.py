@@ -368,3 +368,35 @@ def test_v11_records_location_hint_and_v101_does_not():
     b = run_trial("fibre_fault", 0, 16, "roguetrace", MethodConfigs(roguetrace=RogueTraceConfig(model="v1.0.1")))
     assert a["location_hint"] is not None and 0 <= a["location_prob"] <= 1
     assert b["location_hint"] is None and b["category"] == a["category"]
+
+
+def test_sbc_with_all_stage3_tests_is_calibrated():
+    """Simulation-based calibration of the v1.1 engine against its own model, with
+    disable, pause, silent and observe tests: coverage matches credible-set mass."""
+    from roguetrace.calibration import SBCConfig, run_sbc
+
+    cfg = SBCConfig(n_onus=4, draws=400, mode="random", seed=20261224, actions=("disable", "pause", "silent", "observe"))
+    r = run_sbc(lambda: make_belief(4, V11), cfg)
+    for c in list(r["coverage"].values()) + [r["top_suspect"]]:
+        assert abs(c["z"]) < 4, r
+
+
+def test_compare_rebuilds_category_for_older_runs():
+    import pandas as pd
+
+    from roguetrace.compare import add_category
+
+    df = pd.DataFrame({"kind": ["fibre_fault", "no_rogue"], "seed": [3, 3], "n_onus": [16, 16]})
+    out = add_category(df)
+    sc = generate_scenario("fibre_fault", 3, n_onus=16)
+    assert list(out.category) == [fault_category(sc), "no_rogue"]
+    assert out.fault_onu[1] == "" and (out.fault_onu[0] == "") == (sc.faults[0].onu is None)
+
+
+def test_experiments_validation_seeds_must_be_reporting_seeds(tmp_path):
+    from roguetrace import experiments
+
+    with pytest.raises(SystemExit):
+        experiments.main(["--out", str(tmp_path), "--quick", "--seed-start", "50", "--processes", "1"])
+    with pytest.raises(SystemExit):
+        experiments.main(["--out", str(tmp_path), "--quick", "--seed-start", "100999", "--processes", "1"])
