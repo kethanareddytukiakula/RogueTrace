@@ -70,7 +70,7 @@ interruption to healthy customers.
 2. A planner that trades information against service disruption, with limits that information cannot buy back.
 3. A rule that an ONU is named only after an intervention confirms it.
 4. A model-fit check that escalates when no explanation fits.
-5. A stress test with six attackers that react to the investigation, two of them designed against our own method.
+5. A stress test with six attackers that react to the investigation, one of them designed against our own method.
 6. A paired evaluation of seven methods, including where ours is worse.
 
 **What is not ours**: PON protocols, the general ideas listed in section 4, and the statistical tests.
@@ -167,26 +167,19 @@ That a rogue could see and exploit these signals is our assumption, not a docume
 ## 11. System architecture
 
 ```mermaid
-flowchart LR
-    subgraph Simulator
-      S1[Scenario generator] --> S2[PON simulator]
-    end
+flowchart TB
+    S1[Scenario generator] --> S2[PON simulator]
     S2 -- ordinary traffic --> AL[Alarm: threshold rule or learned model]
     AL -- something is wrong --> ENG
-    subgraph RogueTrace V1.2
-      ENG[Belief engine] --> PL[Planner]
-      PL --> SAFE[Hard safety limits]
-      ENG --> FIT[Model-fit check]
-      ENG --> STOP[Stopping and confirmation]
+    subgraph RT[RogueTrace V1.2]
+      ENG[Belief engine] --> PL[Planner] --> SAFE[Hard safety limits]
+      ENG --> FIT[Model-fit check] --> STOP[Stopping and confirmation]
     end
-    SAFE --> ENV[Shared environment: permitted actions and budgets]
     BASE[Baselines and earlier versions] --> ENV
-    ENV -- test --> S2
-    S2 -- who was hit, stray light --> ENV
-    ENV -- observations only --> ENG
-    STOP --> OUT[Verdict, lead and log]
-    OUT --> EV[Evaluation]
-    OUT --> UI[Dashboard]
+    SAFE -- chosen test --> ENV[Shared environment: permitted actions, budgets]
+    ENV <-- test and observations --> S2
+    ENV -- who was hit, stray light --> ENG
+    STOP --> OUT[Verdict, lead and log] --> EV[Evaluation and dashboard]
 ```
 
 The true cause never crosses into the method. It is read only for scoring.
