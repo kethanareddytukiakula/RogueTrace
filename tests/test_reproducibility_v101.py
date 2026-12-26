@@ -80,16 +80,16 @@ def test_comparison_report_regenerates_exactly(monkeypatch):
 
 
 def test_comparison_report_does_not_depend_on_the_operating_system(monkeypatch):
-    """Windows writes paths with backslashes; the report must not."""
+    """Windows prints paths with backslashes; the report must not."""
     class BackslashPath(type(Path())):
         def __str__(self):
             return super().__str__().replace("/", "\\")
 
         def __fspath__(self):
-            return super().__str__()
+            return self.as_posix()
 
         def as_posix(self):
-            return super().__str__()
+            return super().__str__().replace("\\", "/")
 
     monkeypatch.chdir(BASELINE_V101.parent.parent)
     text = compare(BackslashPath("results/v1.0"), BackslashPath("results/v1.0.1"), "v1.0", "v1.0.1")
