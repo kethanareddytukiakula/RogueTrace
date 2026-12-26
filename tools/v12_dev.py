@@ -1,7 +1,7 @@
 """V1.2 development runs: cost-weight sweep, safety-limit sweep, ablations, prior
-sensitivity and the mismatch threshold. Development seeds only (200000..200999).
+sensitivity, the mismatch threshold and a comparison of test types. Development seeds only (200000..200999).
 
-    python tools/v12_dev.py lambda|limits|ablation|prior|mismatch [--seeds 40]
+    python tools/v12_dev.py lambda|limits|ablation|prior|mismatch|actions [--seeds 40]
 
 Writes results/v1.2/dev/<name>.csv (one row per trial) and <name>.md.
 """
@@ -65,12 +65,21 @@ def experiments(name: str) -> tuple[dict[str, StudyConfig], tuple[str, ...], tup
     if name == "mismatch":
         never = MismatchConfig(threshold=-1e9)  # record Z, never act on it
         return {"observe only": StudyConfig(adaptive=replace(BASE, mismatch=never))}, core + tuple(MISMATCH), (16, 64), 700
+    if name == "actions":
+        # Which active test helps with which fault? Watching is always allowed. Where
+        # disable is prohibited no ONU can be confirmed, so read "right location lead".
+        kinds = {"disable_group", "pause_grants", "silent_window"}
+        only = lambda keep, slots: planner(limits=SafetyLimits(prohibited=frozenset(kinds - keep)), slot_moves=slots)
+        return {
+            "watch only": only(set(), False), "watch + slot moves": only(set(), True), "watch + silent window": only({"silent_window"}, False),
+            "watch + pause": only({"pause_grants"}, False), "watch + disable": only({"disable_group"}, False), "all tests": StudyConfig(),
+        }, ("continuous", "random_intermittent", "bursty", "grant_tied", "non_obedient", "drop_fault", "feeder_fault"), (16, 64), 800
     raise SystemExit(f"unknown experiment {name!r}")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("name", choices=("lambda", "limits", "ablation", "prior", "mismatch"))
+    p.add_argument("name", choices=("lambda", "limits", "ablation", "prior", "mismatch", "actions"))
     p.add_argument("--seeds", type=int, default=40)
     p.add_argument("--processes", type=int, default=None)
     a = p.parse_args()
@@ -100,6 +109,10 @@ def main() -> None:
         for k in kinds:
             md.append(f"| {k} | " + " | ".join(
                 f"{100 * mean([r for r in recs if r['config'] == c and r['n_onus'] == n and r['kind'] == k], lambda r: r['result'] == 'correct'):.0f}" for c in cfgs) + " |")
+        md += ["", f"Right location lead % by scenario, {n} ONUs:", "", "| Scenario | " + " | ".join(cfgs) + " |", "|---|" + "---|" * len(cfgs)]
+        for k in kinds:
+            md.append(f"| {k} | " + " | ".join(
+                f"{100 * mean([r for r in recs if r['config'] == c and r['n_onus'] == n and r['kind'] == k], lambda r: bool(r['lead_correct'])):.0f}" for c in cfgs) + " |")
         md.append("")
     (OUT / f"{a.name}.md").write_text("\n".join(md), encoding="utf-8", newline="\n")
     print("\n".join(md), f"\n{time.time() - t:.0f} s")
