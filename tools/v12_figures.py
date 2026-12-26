@@ -133,7 +133,7 @@ def main() -> None:
         axes[j].set_xticks(range(len(cfgs)), [c.split("=")[1] for c in cfgs])
         axes[j].set_xlabel("Cost weight λ")
         axes[j].set_title(t)
-        axes[j].set_ylim(0, None if k != "false_id" else 5)
+        axes[j].set_ylim(*{"correct": (0, 100), "false_id": (-0.1, 5)}.get(k, (0, None)))
         axes[j].grid(color=GRID, linewidth=0.6)
     axes[0].legend(frameon=False)
     fig.tight_layout()

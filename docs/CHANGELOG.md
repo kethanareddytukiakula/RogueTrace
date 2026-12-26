@@ -11,6 +11,8 @@
 - `roguetrace.alarm`: learned alarm next to the threshold rule. The threshold rule stays the default.
 - `roguetrace.study`, `study_report`, `stats`: paired evaluation of all methods, with intervals and exact tests.
 - `roguetrace/dashboard/lab.py`: the V1.2 dashboard. The V1 dashboard is unchanged.
+- Technical report `docs/report/REPORT.md` with figures; `tools/report_pdf.js` prints it.
+- Test workflow for Ubuntu and Windows.
 - `tools/v12_dev.py`, `v12_alarm.py`, `v12_evaluate.py`, `v12_figures.py`; results in `results/v1.2/`.
 - Optional dependencies `ml` and `report`.
 

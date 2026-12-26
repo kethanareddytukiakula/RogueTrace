@@ -2,6 +2,22 @@
 
 Newest entry first. All results are simulated.
 
+## 2026-12-26, milestone 4: final evaluation, report and documentation
+- **Completed**: validation runs (main, same limits for all, 128 ONUs), development sweeps, technical report, figures, screenshots, README.
+- **Files**: `results/v1.2/`, `docs/report/`, `README.md`, `roguetrace/study_report.py`, `roguetrace/dashboard/lab.py`.
+- **Tests run**: full suite, in three parallel parts: 380 passed, 8 skipped (compliance cases that do not apply to a fault type).
+- **Results** (core, 16 / 32 / 64 ONUs): correct 78.3 / 75.8 / 65.7%, false identification 0.1 / 0.0 / 0.1%, healthy ONU-seconds lost 27 / 66 / 67.
+  V1.0.1: 53.5 / 53.4 / 53.0%, 5.4 / 6.3 / 4.4%, 205 / 288 / 313.
+- **Nothing was tuned on the validation seeds.** They are now used up: any further tuning needs a new range for its final test.
+- **Outstanding**
+  - Attackers that watch the tests make V1.2 name a wrong ONU in 35 to 57% of cases. V1.0.1: 11 to 15%.
+  - Rogues that ignore commands are confirmed in at most 2% of cases.
+  - On 128 ONUs it is correct in 51% of cases and finds almost no intermittent rogues.
+  - Slot moves add little, and the model-fit check costs some accuracy.
+  - V1.2 takes 2.2 to 3.5 times as long.
+  - The tag `v1.0.0` must be pushed by the owner. The default branch on GitHub is not `main`.
+- **Next**: owner reviews the pull request. Nothing is merged without that.
+
 ## 2026-12-26, milestone 3: configuration frozen before validation
 - **Rule, written before the sweep was read**: among cost weights with at most 1% false IDs and accuracy within 2 points of
   the best (mean of 16 and 64 ONUs), take the one with the least disruption.

@@ -11,7 +11,22 @@ it says so and hands over its best lead.
 - [Technical report](docs/report/REPORT.md) · [Results](results/v1.2/REPORT.md) · [Model and mathematics](docs/v1.2-model.md)
 - [Changelog](docs/CHANGELOG.md) · [Execution status](docs/EXECUTION_STATUS.md) · [V1 documentation](docs/v1-readme.md)
 
-<!--HEADLINE-->
+## Results in short
+
+Simulated, 100 unseen seeds for each of ten core scenarios. V1.0.1 is the frozen earlier version.
+
+| | 16 ONUs | 32 ONUs | 64 ONUs |
+|---|---|---|---|
+| Correct, V1.2 (V1.0.1) | **78%** (54%) | **76%** (53%) | **66%** (53%) |
+| Wrong ONU named, V1.2 (V1.0.1) | **0.1%** (5.4%) | **0.0%** (6.3%) | **0.1%** (4.4%) |
+| Healthy ONU-seconds lost, V1.2 (V1.0.1) | **27** (205) | **66** (288) | **67** (313) |
+| Seconds to finish, V1.2 (V1.0.1) | 274 (**124**) | 322 (**122**) | 367 (**105**) |
+
+**Where it is worse.** On 128 ONUs it finds almost no intermittent rogues (51% correct overall). It takes 2.2 to 3.5 times as long. Rogues that ignore commands are confirmed in at most 2% of cases. Against attackers that
+watch the tests it names a wrong ONU in 35% to 57% of cases, far more often than V1.0.1 (11% to 15%). A learned alarm was no more accurate than the simple
+threshold rule, so the rule stays the default.
+
+![Dashboard](docs/dashboard-v12-live.png)
 
 ## Install
 
@@ -59,10 +74,11 @@ print(record["rogue_onu"], record["result"])   # the hidden truth, for checking 
 
 ```bash
 python tools/v12_alarm.py                          # alarm study, under a minute
-python tools/v12_dev.py lambda --seeds 40          # development sweeps: lambda, limits, ablation, prior, mismatch
+python tools/v12_dev.py lambda --seeds 40          # development sweeps: lambda, limits, ablation, prior, mismatch, actions
 python tools/v12_evaluate.py run --part main       # final evaluation; also: large, shared. Hours; resumes if stopped
 python tools/v12_evaluate.py report                # summary.json and REPORT.md
 python tools/v12_figures.py                        # figures of the report
+node tools/report_pdf.js <node_modules> out.pdf    # optional PDF; see the head of the script
 ```
 
 The same seed gives the same scenario and the same random draws for every method. V1.2's look-ahead uses floating-point
