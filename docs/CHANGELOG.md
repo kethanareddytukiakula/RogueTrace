@@ -21,6 +21,9 @@
   heavy-tailed burst pattern. With default values every earlier scenario and result is reproduced exactly.
 - `Outcome` has three new optional fields.
 
+### Fixed
+- `roguetrace.compare` wrote Windows path separators into its report, and text files were written in the system's own encoding. Reports are now identical on Windows and Linux.
+
 ### Unchanged on purpose
 - Models `v1`, `v1.0.1`, `v1.1`, their results and their tests.
 

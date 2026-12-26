@@ -165,7 +165,7 @@ def write_report(out: Path, meta: dict, summary: dict) -> None:
             s = summary["mismatch"][kind][m]
             rows.append([kind, m, _fmt_rate(s, "correct"), _fmt_rate(s, "false_id"), _fmt_mean(s, "n_tests")])
     md.append(_table(rows, ["Kind", "Method", "Accuracy %", "False ID %", "Tests"]) + "\n")
-    (out / "REPORT.md").write_text("\n".join(md))
+    (out / "REPORT.md").write_text("\n".join(md), encoding="utf-8", newline="\n")
 
 
 def fibre_attribution(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 4. write
     fields = list(records[0].keys())
-    with open(out / "trials.csv", "w", newline="") as f:
+    with open(out / "trials.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         w.writerows(records + mismatch)
@@ -380,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         "tuned_configs": {m: _jsonable(asdict(c)) for m, c in tuned.items()},
         "runtime_s": round(time.time() - t0, 1),
     }
-    (out / "summary.json").write_text(json.dumps({"meta": meta, "summary": summary}, indent=1, default=_json_default))
+    (out / "summary.json").write_text(json.dumps({"meta": meta, "summary": summary}, indent=1, default=_json_default), encoding="utf-8", newline="\n")
     write_report(out, meta, summary)
     log(f"wrote {out}/trials.csv, summary.json, REPORT.md")
     return 0

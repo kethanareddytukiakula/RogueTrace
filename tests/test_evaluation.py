@@ -68,7 +68,7 @@ def test_quick_experiment_writes_report(tmp_path):
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert summary["meta"]["report_trials"] == 3 * 7 * 3 * 4
     assert set(summary["summary"]["overall"]) == {"16", "32", "64"}
-    report = (tmp_path / "REPORT.md").read_text()
+    report = (tmp_path / "REPORT.md").read_text(encoding="utf-8")
     assert "64 ONUs" in report and "Model mismatch" in report
     rows = (tmp_path / "trials.csv").read_text().splitlines()
     assert len(rows) == 1 + 3 * 7 * 3 * 4 + 3 * 3 * 4

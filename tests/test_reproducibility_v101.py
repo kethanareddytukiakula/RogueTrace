@@ -49,7 +49,7 @@ def test_v101_files_unchanged(name):
 def test_v101_is_labelled_and_distinct_from_v10():
     meta = json.loads((BASELINE_V101 / "summary.json").read_text())["meta"]
     assert meta["model"] == "v1.0.1"
-    assert "model v1.0.1" in (BASELINE_V101 / "REPORT.md").read_text().splitlines()[0]
+    assert "model v1.0.1" in (BASELINE_V101 / "REPORT.md").read_text(encoding="utf-8").splitlines()[0]
     rt = [r for r in _read(BASELINE_V101) if r["method"] == "roguetrace"]
     assert rt and {r["model"] for r in rt} == {"v1.0.1"}
     assert "model" not in _read(FROZEN_RESULTS)[0]  # V1.0 predates the column
@@ -76,7 +76,24 @@ def test_comparison_report_regenerates_exactly(monkeypatch):
     """results/v1.0.1/COMPARISON.md is exactly what `python -m roguetrace.compare` writes."""
     monkeypatch.chdir(BASELINE_V101.parent.parent)
     text = compare(Path("results/v1.0"), Path("results/v1.0.1"), "v1.0", "v1.0.1")
-    assert text == (BASELINE_V101 / "COMPARISON.md").read_text()
+    assert text == (BASELINE_V101 / "COMPARISON.md").read_text(encoding="utf-8")
+
+
+def test_comparison_report_does_not_depend_on_the_operating_system(monkeypatch):
+    """Windows writes paths with backslashes; the report must not."""
+    class BackslashPath(type(Path())):
+        def __str__(self):
+            return super().__str__().replace("/", "\\")
+
+        def __fspath__(self):
+            return super().__str__()
+
+        def as_posix(self):
+            return super().__str__()
+
+    monkeypatch.chdir(BASELINE_V101.parent.parent)
+    text = compare(BackslashPath("results/v1.0"), BackslashPath("results/v1.0.1"), "v1.0", "v1.0.1")
+    assert text == (BASELINE_V101 / "COMPARISON.md").read_text(encoding="utf-8")
 
 
 def _tuned():
