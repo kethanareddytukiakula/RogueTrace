@@ -33,7 +33,7 @@ import numpy as np
 
 from .beliefs import BeliefEngine
 from .evaluation import wilson
-from .planner import GreedyPlanner, PlannerConfig, belief_evidence
+from .planner import GreedyPlanner, PlannerConfig, action_evidence
 
 # Confidence bins on a log-odds-like scale: each bin is one more "nine".
 CONFIDENCE_EDGES = (0.5, 0.9, 0.99, 0.999, 0.9999, 0.99999, 1.0)
@@ -150,11 +150,28 @@ class SBCConfig:
     tau: float = 0.95                # planner mode: stop once the top culprit reaches tau
     levels: tuple[float, ...] = (0.5, 0.8, 0.9, 0.95)
     seed: int = 20261216
+    # "random" mode test types: any of "disable", "pause", "silent", "observe".
+    # pause and silent need an engine with the V1.1 hypotheses.
+    actions: tuple[str, ...] = ("disable",)
 
 
 def _random_group(rng: np.random.Generator, n: int) -> frozenset[int]:
     size = int(rng.integers(1, max(1, n // 2) + 1))
     return frozenset(int(x) + 1 for x in rng.choice(n, size=size, replace=False))
+
+
+def _random_evidence(rng: np.random.Generator, n: int, cfg: SBCConfig) -> dict:
+    kind = cfg.actions[int(rng.integers(len(cfg.actions)))] if len(cfg.actions) > 1 else cfg.actions[0]
+    ev = {"disabled": frozenset(), "k": cfg.windows, "paused": frozenset(), "silent": False}
+    if kind == "disable":
+        ev["disabled"] = _random_group(rng, n)
+    elif kind == "pause":
+        ev["paused"] = _random_group(rng, n)
+    elif kind == "silent":
+        ev["silent"] = True
+    elif kind != "observe":
+        raise ValueError(f"unknown SBC action {kind!r}")
+    return ev
 
 
 def credible_set(dist: np.ndarray, level: float) -> np.ndarray:
@@ -191,7 +208,10 @@ def run_sbc(
     if data_engine.hypotheses != template.hypotheses:
         raise ValueError("the data engine must use the same hypotheses")
     prior = template.probs
-    planner = GreedyPlanner(PlannerConfig()) if cfg.mode == "planner" else None
+    fault = template.has_fault_hypotheses
+    if not fault and set(cfg.actions) - {"disable", "observe"}:
+        raise ValueError("pause and silent tests need an engine with the V1.1 hypotheses")
+    planner = GreedyPlanner(PlannerConfig(include_pause=fault, include_silent=fault)) if cfg.mode == "planner" else None
     n_culprits = template.n_onus + 1
     cover = {lv: [] for lv in cfg.levels}
     mass = {lv: [] for lv in cfg.levels}
@@ -199,7 +219,8 @@ def run_sbc(
     for _ in range(cfg.draws):
         b = template.copy()
         h = int(rng.choice(len(prior), p=prior))
-        truth = n_culprits - 1 if b.hypotheses[h].is_no_rogue else b.hypotheses[h].onu - 1
+        hyp = b.hypotheses[h]
+        truth = hyp.onu - 1 if hyp.blames_onu else n_culprits - 1
         t = 0
         while t < cfg.max_tests:
             if planner is not None:
@@ -208,11 +229,12 @@ def run_sbc(
                 best = planner.propose(b)
                 if best is None:
                     break
-                group, k = belief_evidence(best.action)
+                ev = action_evidence(best.action)
             else:
-                group, k = _random_group(rng, b.n_onus), cfg.windows
-            x = int(rng.binomial(k, data_engine.window_probabilities(group)[h]))
-            b.update(group, k, x)
+                ev = _random_evidence(rng, b.n_onus, cfg)
+            p_window = data_engine.window_probabilities(ev["disabled"], paused=ev["paused"], silent=ev["silent"])[h]
+            x = int(rng.binomial(ev["k"], p_window))
+            b.update(ev["disabled"], ev["k"], x, paused=ev["paused"], silent=ev["silent"])
             t += 1
         dist = b.culprit_distribution()
         for lv in cfg.levels:

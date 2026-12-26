@@ -119,11 +119,38 @@ def run_trial(
         # true culprit of a fibre-fault or no-rogue scenario is "no rogue".
         "model": cfgs.roguetrace.model if method == "roguetrace" else None,
         "p_truth": p_truth_at_stop(out, sc.rogue_onu, n_onus),
+        # V1.1 Stage 3 additions: the hidden fault category (for scoring only) and
+        # RogueTrace's location hint ("branch:i", "feeder" or "none"; V1.1 models only).
+        "category": fault_category(sc),
+        "fault_onu": sc.faults[0].onu if sc.faults else None,
+        "location_hint": out.location_hint,
+        "location_prob": out.location_prob,
     }
     if keep_outcome:
         rec["_outcome"] = out
         rec["_scenario"] = sc
     return rec
+
+
+CATEGORIES = (
+    "rogue_grant_independent",  # continuous, periodic, random intermittent, bursty with always-on / out-of-slot emission
+    "rogue_grant_tied",         # the same kinds with grant-tied emission
+    "rogue_non_obedient",
+    "drop_fault",
+    "feeder_fault",
+    "no_rogue",
+)
+
+
+def fault_category(sc) -> str:
+    """Hidden fault category of a scenario, finer than its kind (for reporting only)."""
+    if sc.kind == "fibre_fault":
+        return f"{sc.faults[0].location.value}_fault"
+    if sc.rogue is None:
+        return "no_rogue"
+    if not sc.rogue.obeys_disable:
+        return "rogue_non_obedient"
+    return "rogue_grant_tied" if sc.rogue.mode.needs_grant else "rogue_grant_independent"
 
 
 def p_truth_at_stop(outcome: Outcome, rogue_onu: int | None, n_onus: int) -> float | None:
