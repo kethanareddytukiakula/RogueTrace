@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roguetrace"
-version = "1.0.0"
+version = "1.2.0"
 description = "Bayesian rogue-ONU localisation for passive optical networks"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,13 +12,18 @@ dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 dashboard = ["streamlit>=1.32", "plotly>=5.18", "pandas>=2.0"]
-dev = ["pytest>=8", "streamlit>=1.32", "plotly>=5.18", "pandas>=2.0"]
+ml = ["scikit-learn>=1.3"]          # only to retrain the alarm; running it needs NumPy alone
+report = ["matplotlib>=3.8"]        # figures of the technical report
+dev = ["pytest>=8", "scikit-learn>=1.3", "matplotlib>=3.8", "streamlit>=1.32", "plotly>=5.18", "pandas>=2.0"]
 
 [project.scripts]
 roguetrace-experiments = "roguetrace.experiments:main"
 
 [tool.setuptools.packages.find]
 include = ["roguetrace*"]
+
+[tool.setuptools.package-data]
+roguetrace = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
