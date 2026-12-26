@@ -54,3 +54,14 @@ def test_comparison_needs_identical_scenarios(rows):
 def test_seed_ranges_are_disjoint():
     assert not set(DEV_SEEDS) & set(VALIDATION_SEEDS)
     assert min(DEV_SEEDS) > 100_999
+
+
+def test_weaknesses_find_both_kinds_of_defeat():
+    from roguetrace.study_report import weaknesses
+
+    def row(method, seed, result):
+        return fake(result, "rogue", 3, result == "correct", method=method, seed=seed, kind="k", n_onus=16)
+
+    rows = [row(m, s, r) for s in range(20) for m, r in ((V12, "false_id"), ("sequential", "correct"), ("group_testing", "false_id"))]
+    assert [w["other"] for w in weaknesses(rows)] == ["sequential"]
+    assert [w["other"] for w in weaknesses(rows, "false_id")] == ["sequential"]

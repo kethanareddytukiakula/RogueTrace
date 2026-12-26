@@ -130,18 +130,20 @@ def compare(rows: Sequence[Row], other: str, ours: str = V12) -> dict[str, Any]:
     return out
 
 
-def weaknesses(rows: Sequence[Row]) -> list[dict[str, Any]]:
-    """Every (scenario, size) in which another method was right significantly more
-    often than V1.2 (exact McNemar, Holm over all cells)."""
+def weaknesses(rows: Sequence[Row], measure: str = "correct") -> list[dict[str, Any]]:
+    """Every (scenario, size) in which another method did significantly better than
+    V1.2: right more often (``correct``) or accusing the wrong ONU less often
+    (``false_id``). Exact McNemar, Holm over all cells."""
     found = []
     for (kind, n), g in _group(rows, lambda r: (r["kind"], r["n_onus"])).items():
-        for m in sorted({r["method"] for r in g} - {V12}):
-            c = compare(g, m)
-            found.append({"kind": kind, "n_onus": n, "other": m, "ours": metrics([r for r in g if r["method"] == V12])["correct"]["rate"],
-                          "theirs": metrics([r for r in g if r["method"] == m])["correct"]["rate"], "p": c["correct"]["p"]})
+        by = {m: metrics(rs) for m, rs in _group(g, lambda r: r["method"]).items()}
+        for m in sorted(by.keys() - {V12}):
+            found.append({"kind": kind, "n_onus": n, "other": m, "ours": by[V12][measure]["rate"], "theirs": by[m][measure]["rate"],
+                          "p": compare(g, m)[measure]["p"]})
     for f, p in zip(found, holm([f["p"] for f in found])):
         f["p_holm"] = p
-    return [f for f in found if f["theirs"] > f["ours"] and f["p_holm"] <= 0.05]
+    worse = (lambda f: f["theirs"] > f["ours"]) if measure == "correct" else (lambda f: f["theirs"] < f["ours"])
+    return [f for f in found if worse(f) and f["p_holm"] <= 0.05]
 
 
 def build_summary(parts: dict[str, list[Row]]) -> dict[str, Any]:
@@ -163,6 +165,7 @@ def build_summary(parts: dict[str, list[Row]]) -> dict[str, Any]:
         out["parts"][part] = {
             "trials": len(rows), "seeds": sorted({r["seed"] for r in rows})[:: max(1, len({r["seed"] for r in rows}) - 1)],
             "seeds_per_cell": len({r["seed"] for r in rows}), "groups": by, "kinds": kinds, "paired": paired, "weaknesses": weaknesses(rows),
+            "false_id_weaknesses": weaknesses(rows, "false_id"),
             "reasons": {m: dict(sorted(_counts(rs).items(), key=lambda t: -t[1])) for m, rs in _group(rows, lambda r: r["method"]).items()},
         }
     return out
@@ -240,12 +243,14 @@ def render_report(s: dict[str, Any]) -> str:
                 x = ms[V12]
                 md.append(f"| {k} | {n} | {_pc(x['correct'])} | {_pc(x['right_decision'], False)} | {_pc(x['lead_right'], False)} | {_pc(x['false_id'], False)} | "
                           f"{x['n_tests']['mean']:.1f} | {x['time_s']['mean']:.0f} | {x['healthy_onu_s']['mean']:.0f} | {_pc(x['mismatch_flag'], False)} |")
-        md += ["", "## Where another method was right significantly more often than V1.2", ""]
-        if d["weaknesses"]:
-            md += ["| Scenario | ONUs | Method | V1.2 correct | Its correct | p (Holm) |", "|---|---|---|---|---|---|"]
-            md += [f"| {w['kind']} | {w['n_onus']} | {METHOD_NAMES[w['other']]} | {100 * w['ours']:.0f} | {100 * w['theirs']:.0f} | {_p(w['p_holm'])} |" for w in d["weaknesses"]]
-        else:
-            md.append("None at this sample size.")
+        for key, title, col in (("weaknesses", "Where another method was right significantly more often than V1.2", "correct"),
+                                ("false_id_weaknesses", "Where another method accused a wrong ONU significantly less often than V1.2", "false ID")):
+            md += ["", f"## {title}", ""]
+            if d[key]:
+                md += [f"| Scenario | ONUs | Method | V1.2 {col} | Its {col} | p (Holm) |", "|---|---|---|---|---|---|"]
+                md += [f"| {w['kind']} | {w['n_onus']} | {METHOD_NAMES[w['other']]} | {100 * w['ours']:.0f} | {100 * w['theirs']:.0f} | {_p(w['p_holm'])} |" for w in d[key]]
+            else:
+                md.append("None at this sample size.")
         md += ["", "## Calibration of V1.2: probability of the leading explanation at the end", "", "| Group | ONUs | Stated | Trials | Mean stated | Observed |", "|---|---|---|---|---|---|"]
         for g, sizes in d["groups"].items():
             for n, ms in sizes.items():

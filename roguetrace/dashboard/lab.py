@@ -153,7 +153,7 @@ def truth_text() -> str:
 with tabs[0]:
     st.header("Live investigation")
     c = st.columns(6)
-    c[0].metric("Result", f"Rogue: ONU {out.onu}" if out.onu else VERDICT[out.verdict])
+    c[0].metric("Named rogue" if out.onu else "Result", f"ONU {out.onu}" if out.onu else VERDICT[out.verdict])
     lead = "none given"
     if out.location_hint:
         kind, _, where = out.location_hint.partition(":")
@@ -185,7 +185,7 @@ with tabs[0]:
             for k, i in enumerate(ids):
                 fig.add_trace(go.Scatter(y=hist[:, i], name=space.cause_name(i), mode="lines+markers", line=dict(color=SLOTS[k], width=2), marker=dict(size=7)))
             fig.add_trace(go.Scatter(y=1 - hist[:, ids].sum(1), name="everything else", mode="lines", line=dict(color=GRAY, width=2, dash="dot")))
-            fig.add_hline(y=0.95, line=dict(color=GRAY, dash="dash", width=1), annotation_text="95% needed")
+            fig.add_hline(y=0.95, line=dict(color=GRAY, dash="dash", width=1), annotation_text="95% needed", annotation_position="bottom left")
             fig.add_vline(x=step, line=dict(color=GRAY, width=1))
             fig.update_yaxes(tickformat=".0%", range=[0, 1.04])
             fig.update_xaxes(title="After test")
@@ -351,10 +351,13 @@ with tabs[3]:
             fig.update_xaxes(tickformat=".0%", range=[0, 1.03], title="Stated probability of the leading explanation")
             fig.update_yaxes(tickformat=".0%", range=[0, 1.03], title="How often it was right")
             show(fig, 440, "calib", title="Calibration", legend=dict(orientation="h", y=-0.25))
-        if P["weaknesses"]:
-            st.subheader("Where another method did significantly better than V1.2")
-            table([{"Scenario": w["kind"].replace("_", " "), "ONUs": w["n_onus"], "Method": METHOD_NAMES[w["other"]], "V1.2 correct": w["ours"], "Its correct": w["theirs"], "p (adjusted)": w["p_holm"]} for w in P["weaknesses"]],
-                  column_config={"V1.2 correct": pct(), "Its correct": pct(), "p (adjusted)": st.column_config.NumberColumn(format="%.4f")})
+        for key, title, col in (("weaknesses", "Where another method was right significantly more often than V1.2", "correct"),
+                                ("false_id_weaknesses", "Where another method accused a wrong ONU significantly less often than V1.2", "false ID")):
+            if P.get(key):
+                st.subheader(title)
+                table([{"Scenario": w["kind"].replace("_", " "), "ONUs": w["n_onus"], "Method": METHOD_NAMES[w["other"]], f"V1.2 {col}": w["ours"], f"Its {col}": w["theirs"],
+                        "p (adjusted)": "<0.001" if w["p_holm"] < 0.001 else f"{w['p_holm']:.3f}"} for w in P[key]],
+                      column_config={f"V1.2 {col}": pct(), f"Its {col}": pct()})
 
 # ------------------------------------------------------------- G: experiments
 with tabs[4]:
