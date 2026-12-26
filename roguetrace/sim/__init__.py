@@ -6,6 +6,7 @@ from .activity import (
     ActivitySpec,
     Bursty,
     Continuous,
+    HeavyTailBursty,
     Periodic,
     RandomIntermittent,
     activity_from_dict,
@@ -30,7 +31,7 @@ from .simulator import ActionResult, PonSimulator, TruthRecord, WindowObservatio
 
 __all__ = [
     "Action", "DisableGroup", "PassiveObserve", "PauseGrants", "SilentWindow", "SlotReassignment",
-    "ActivityProcess", "ActivitySpec", "Bursty", "Continuous", "Periodic", "RandomIntermittent",
+    "ActivityProcess", "ActivitySpec", "Bursty", "Continuous", "HeavyTailBursty", "Periodic", "RandomIntermittent",
     "activity_from_dict", "register_activity",
     "ControlState", "WindowContext", "control_state",
     "ALL_KINDS", "NEGATIVE_KINDS", "ROGUE_KINDS", "EmissionMode", "FaultLocation", "FibreFault",

@@ -68,6 +68,18 @@ class RogueSpec:
     target_onu: for OUT_OF_SLOT emissions, the ONU whose burst it lands on
                 when that ONU is granted (slot mimicry: errors appear in the
                 victim's slot). None means a uniformly random other burst.
+
+    V1.2 fields (all optional, all GUESS models, none from measured data):
+
+    disable_compliance: chance per window that a disable command silences the
+                laser. None = use ``obeys_disable`` (1 or 0). Values in between
+                describe a partially compliant (flaky) transmitter.
+    scapegoat:  for OUT_OF_SLOT, an ONU the rogue never hits, while it does
+                spoil its own bursts, so that the scapegoat looks like the
+                source to victim-location evidence (adversarial, attacker A5).
+    victim_skew: for OUT_OF_SLOT, exponent s of victim weights 1 / j^s over
+                ONU number j. 0 = every other ONU equally likely (V1). Stands
+                for unequal burst lengths (model-mismatch study).
     """
 
     onu: int
@@ -75,10 +87,38 @@ class RogueSpec:
     mode: EmissionMode = EmissionMode.OUT_OF_SLOT
     obeys_disable: bool = True
     target_onu: int | None = None
+    # V1.2 extensions. The defaults reproduce the V1 simulator exactly.
+    disable_compliance: float | None = None
+    scapegoat: int | None = None
+    victim_skew: float = 0.0
 
     def __post_init__(self) -> None:
         if self.target_onu is not None and self.target_onu == self.onu:
             raise ValueError("target_onu must differ from the rogue itself")
+        if self.disable_compliance is not None and not 0.0 <= self.disable_compliance <= 1.0:
+            raise ValueError("disable_compliance must be in [0, 1]")
+        if self.scapegoat is not None and self.scapegoat == self.onu:
+            raise ValueError("scapegoat must differ from the rogue itself")
+        if self.victim_skew < 0:
+            raise ValueError("victim_skew must be >= 0")
+
+    @property
+    def compliance(self) -> float:
+        """Chance, per window, that a disable command actually silences the rogue."""
+        if self.disable_compliance is not None:
+            return self.disable_compliance
+        return 1.0 if self.obeys_disable else 0.0
+
+    def _extras(self) -> dict[str, Any]:
+        """V1.2 fields, listed only when they differ from the V1 behaviour."""
+        out: dict[str, Any] = {}
+        if self.disable_compliance is not None:
+            out["disable_compliance"] = self.disable_compliance
+        if self.scapegoat is not None:
+            out["scapegoat"] = self.scapegoat
+        if self.victim_skew:
+            out["victim_skew"] = self.victim_skew
+        return out
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -87,6 +127,7 @@ class RogueSpec:
             "mode": self.mode.value,
             "obeys_disable": self.obeys_disable,
             "target_onu": self.target_onu,
+            **self._extras(),
         }
 
     @classmethod
@@ -97,6 +138,9 @@ class RogueSpec:
             mode=EmissionMode(d["mode"]),
             obeys_disable=bool(d["obeys_disable"]),
             target_onu=None if d.get("target_onu") is None else int(d["target_onu"]),
+            disable_compliance=d.get("disable_compliance"),
+            scapegoat=d.get("scapegoat"),
+            victim_skew=float(d.get("victim_skew", 0.0)),
         )
 
 
@@ -158,8 +202,11 @@ class Scenario:
     eps: float = 0.05
     q: float = 0.9
     window_s: float = 1.0
+    traffic_load: float = 1.0  # V1.2: chance per window that a granted ONU has data to send
 
     def __post_init__(self) -> None:
+        if not 0.0 < self.traffic_load <= 1.0:
+            raise ValueError("traffic_load must be in (0, 1]")
         if self.n_onus < 2:
             raise ValueError("need at least 2 ONUs")
         if not 0.0 <= self.eps < 1.0:
@@ -193,6 +240,7 @@ class Scenario:
             "eps": self.eps,
             "q": self.q,
             "window_s": self.window_s,
+            **({} if self.traffic_load == 1.0 else {"traffic_load": self.traffic_load}),
         }
 
     @classmethod
@@ -207,6 +255,7 @@ class Scenario:
             eps=float(d["eps"]),
             q=float(d["q"]),
             window_s=float(d["window_s"]),
+            traffic_load=float(d.get("traffic_load", 1.0)),
         )
 
     def to_json(self) -> str:

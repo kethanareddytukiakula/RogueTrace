@@ -29,6 +29,11 @@ class Outcome:
     # RogueTrace V1.1 only: where the evidence points ("branch:i", "feeder" or "none") and its probability.
     location_hint: str | None = None
     location_prob: float | None = None
+    # RogueTrace V1.2 only: P(cause) after every test (rogue 1..N, drop fibre 1..N,
+    # feeder, nothing), the lowest model-fit statistic, and whether it raised a flag.
+    cause_history: list[list[float]] | None = None
+    mismatch_z: float | None = None
+    mismatch_flag: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

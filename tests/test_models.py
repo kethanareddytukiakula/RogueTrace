@@ -63,5 +63,5 @@ def test_experiments_record_model(tmp_path):
     assert summary["meta"]["model"] == "v1.1"
     assert summary["meta"]["tuned_configs"]["roguetrace"]["roguetrace"]["model"] == "v1.1"
     assert "calibration_v11" in summary["summary"] and "sbc" in summary["summary"]
-    report = (tmp_path / "REPORT.md").read_text()
+    report = (tmp_path / "REPORT.md").read_text(encoding="utf-8")
     assert "Calibration by fault mechanism" in report and "Simulation-based calibration" in report
