@@ -30,6 +30,7 @@ _BLOCK = 256  # windows of uniforms generated at a time per stream
 
 # Stream ids and the number of uniforms each uses per window.
 _ACTIVITY, _DETECT, _NOISE, _FAULT0 = 0, 1, 2, 100  # 3 is WindowContext.BEHAVIOUR_STREAM
+_COMPLY, _TRAFFIC = 4, 5  # V1.2 streams, drawn only when the scenario uses them
 _COLS = {_ACTIVITY: 1, _DETECT: 2, _NOISE: 2}
 _FAULT_COLS = 3
 
@@ -62,7 +63,8 @@ def _pick(seq: tuple[int, ...] | list[int], u: float) -> int:
 class WindowObservation:
     """What the OLT measures in one window.
 
-    granted:      ONUs that held a grant, in slot order.
+    granted:      ONUs that sent a burst, in slot order (with the default traffic
+                  load of 1, every ONU that held a grant).
     errored_onus: ONUs whose upstream burst arrived with errors (the victims,
                   not necessarily the source).
     idle_light:   light detected while nothing was granted (silent window,
@@ -110,8 +112,13 @@ class ActionResult:
 
     @property
     def disrupted_onu_s(self) -> float:
-        """ONU-seconds without upstream service (all ONUs, healthy or not)."""
-        return sum(self.n_onus - len(o.granted) for o in self.observations) * self.window_s
+        """ONU-seconds without upstream service (all ONUs, healthy or not).
+
+        Counted from the test action, not from the bursts seen: an ONU with a
+        grant but no data to send (``Scenario.traffic_load`` < 1) is in service.
+        """
+        served = len(control_state(self.action, self.n_onus).granted)
+        return (self.n_onus - served) * self.windows * self.window_s
 
     def error_counts_by_onu(self) -> np.ndarray:
         """Errored windows per ONU; entry i is ONU i + 1."""
@@ -162,6 +169,8 @@ class PonSimulator:
         self._fault_u = [_Uniforms(seed, _FAULT0 + i, _FAULT_COLS) for i in range(len(scenario.faults))]
         self._rogue_proc = None if scenario.rogue is None else scenario.rogue.activity.process()
         self._fault_procs = [f.activity.process() for f in scenario.faults]
+        self._comply_u = _Uniforms(seed, _COMPLY, 1)
+        self._traffic_u = _Uniforms(seed, _TRAFFIC, scenario.n_onus)
         self._window = 0
         self._action_index = 0
         self._previous: ControlState | None = None
@@ -224,7 +233,11 @@ class PonSimulator:
     def _step(self, action: Action, state: ControlState, k: int) -> WindowObservation:
         sc = self.scenario
         w = self._window
-        granted = state.granted
+        served = state.granted  # ONUs that keep their upstream service in this window
+        granted = served
+        if sc.traffic_load < 1.0:
+            u_traffic = self._traffic_u.row(w)
+            granted = tuple(o for o in served if u_traffic[o - 1] < sc.traffic_load)
         errored: set[int] = set()
         idle_light = False
 
@@ -249,6 +262,8 @@ class PonSimulator:
             if callable(snapshot):
                 behaviour_state = dict(snapshot())
             silenced = r.onu in state.disabled and r.obeys_disable
+            if r.disable_compliance is not None:
+                silenced = r.onu in state.disabled and float(self._comply_u.row(w)[0]) < r.disable_compliance
             if r.mode.needs_grant:
                 rogue_emitted = rogue_active and r.onu in granted
             else:
@@ -256,7 +271,7 @@ class PonSimulator:
             u_det, u_vic = self._detect_u.row(w)
             rogue_detected = rogue_emitted and u_det < sc.q
             if rogue_detected:
-                victims, rogue_idle = self._rogue_damage(state, float(u_vic))
+                victims, rogue_idle = self._rogue_damage(state, granted, float(u_vic))
                 errored |= victims
                 idle_light |= rogue_idle
 
@@ -282,8 +297,8 @@ class PonSimulator:
                 errored.add(f.onu)
                 fault_hits.add(i)
 
-        out_of_service = sc.n_onus - len(granted)
-        rogue_out = 1 if sc.rogue is not None and sc.rogue.onu not in granted else 0
+        out_of_service = sc.n_onus - len(served)
+        rogue_out = 1 if sc.rogue is not None and sc.rogue.onu not in served else 0
         self._truth.append(
             TruthRecord(
                 window=w,
@@ -309,11 +324,11 @@ class PonSimulator:
             idle_light=idle_light,
         )
 
-    def _rogue_damage(self, state: ControlState, u: float) -> tuple[frozenset[int], bool]:
+    def _rogue_damage(self, state: ControlState, granted: tuple[int, ...], u: float) -> tuple[frozenset[int], bool]:
         """Which bursts a detected rogue emission corrupts, and whether idle light shows."""
         r = self.scenario.rogue
         assert r is not None
-        others = tuple(o for o in state.granted if o != r.onu)
+        others = tuple(o for o in granted if o != r.onu)
         if r.mode is EmissionMode.ALWAYS_ON:
             # A stuck laser overlaps every other burst and fills every idle gap.
             return frozenset(others), True
@@ -322,9 +337,16 @@ class PonSimulator:
                 return frozenset(), True
             if r.target_onu is not None and r.target_onu in others:
                 return frozenset({r.target_onu}), False
+            if r.scapegoat is not None:
+                pool = tuple(o for o in granted if o != r.scapegoat)  # own burst included
+                return (frozenset({_pick(pool, u)}), False) if pool else (frozenset(), True)
+            if r.victim_skew:
+                weights = np.array([o ** -r.victim_skew for o in others])
+                cum = np.cumsum(weights / weights.sum())
+                return frozenset({others[min(int(np.searchsorted(cum, u, side="right")), len(others) - 1)]}), False
             return frozenset({_pick(others, u)}), False
         # GRANT_TIED: overrun spills into whatever follows its own slot.
-        pos = state.granted.index(r.onu)
-        if r.onu in state.gap_after or pos == len(state.granted) - 1:
+        pos = granted.index(r.onu)
+        if r.onu in state.gap_after or pos == len(granted) - 1:
             return frozenset(), True
-        return frozenset({state.granted[pos + 1]}), False
+        return frozenset({granted[pos + 1]}), False
