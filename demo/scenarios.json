@@ -1,0 +1,12 @@
+{
+ "data": "simulated",
+ "note": "Seeds 900000 and up are never used for tuning or evaluation. These were picked by looking at seeds 900001 to 900010 for clear examples, so they are illustrations, not evidence.",
+ "cases": [
+  {"id": 1, "title": "Normal intermittent rogue ONU", "scenario": "random_intermittent", "n_onus": 16, "seed": 900005},
+  {"id": 2, "title": "Bursty rogue ONU", "scenario": "bursty", "n_onus": 16, "seed": 900002},
+  {"id": 3, "title": "Drop-fibre fault, no rogue", "scenario": "drop_fault", "n_onus": 16, "seed": 900001},
+  {"id": 4, "title": "Grant-tied rogue ONU", "scenario": "grant_tied", "n_onus": 16, "seed": 900001},
+  {"id": 5, "title": "Probe-aware attacker that frames others", "scenario": "attack_framer", "n_onus": 16, "seed": 900003},
+  {"id": 6, "title": "Rogue that ignores commands, escalated", "scenario": "non_obedient", "n_onus": 16, "seed": 900002}
+ ]
+}

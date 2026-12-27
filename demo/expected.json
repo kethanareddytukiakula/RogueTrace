@@ -1,0 +1,68 @@
+{
+ "1": {
+  "alarm": true,
+  "verdict": "rogue",
+  "named_onu": 10,
+  "reason": "confirmed",
+  "lead": "rogue:10",
+  "score": "correct",
+  "tests": 6,
+  "time_s": 116.0,
+  "healthy_onu_s": 16.0
+ },
+ "2": {
+  "alarm": true,
+  "verdict": "rogue",
+  "named_onu": 13,
+  "reason": "confirmed",
+  "lead": "rogue:13",
+  "score": "correct",
+  "tests": 8,
+  "time_s": 176.0,
+  "healthy_onu_s": 16.0
+ },
+ "3": {
+  "alarm": true,
+  "verdict": "no_rogue",
+  "named_onu": null,
+  "reason": "fibre_fault_likely",
+  "lead": "drop:9",
+  "score": "correct",
+  "tests": 2,
+  "time_s": 48.0,
+  "healthy_onu_s": 0.0
+ },
+ "4": {
+  "alarm": true,
+  "verdict": "rogue",
+  "named_onu": 11,
+  "reason": "confirmed",
+  "lead": "rogue:11",
+  "score": "correct",
+  "tests": 4,
+  "time_s": 84.0,
+  "healthy_onu_s": 0.0
+ },
+ "5": {
+  "alarm": true,
+  "verdict": "rogue",
+  "named_onu": 7,
+  "reason": "confirmed",
+  "lead": "rogue:7",
+  "score": "false_id",
+  "tests": 10,
+  "time_s": 236.0,
+  "healthy_onu_s": 46.0
+ },
+ "6": {
+  "alarm": true,
+  "verdict": "inconclusive",
+  "named_onu": null,
+  "reason": "non_obedient_likely",
+  "lead": "rogue:8",
+  "score": "inconclusive",
+  "tests": 9,
+  "time_s": 272.0,
+  "healthy_onu_s": 0.0
+ }
+}
