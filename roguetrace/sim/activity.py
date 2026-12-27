@@ -15,6 +15,7 @@ work, outside V1).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
@@ -188,7 +189,61 @@ class Bursty:
         return {"kind": self.kind, "p_enter": self.p_enter, "p_exit": self.p_exit, "start_on": self.start_on}
 
 
-_REGISTRY: dict[str, type] = {c.kind: c for c in (Continuous, Periodic, RandomIntermittent, Bursty)}
+class _WeibullProcess:
+    """Alternating ON / OFF spells with Weibull lengths, one uniform per window.
+
+    A uniform is consumed at every window; it sets the length of a new spell
+    only in the window where the previous spell has run out."""
+
+    def __init__(self, on_scale: float, off_scale: float, shape: float):
+        self._scale = {True: on_scale, False: off_scale}
+        self._shape = shape
+        self._on = True  # flipped to OFF on the first window
+        self._left = 0
+
+    def step(self, u: float, ctx: "WindowContext | None" = None) -> bool:
+        if self._left <= 0:
+            self._on = not self._on
+            length = self._scale[self._on] * (-math.log(max(1.0 - u, 1e-300))) ** (1.0 / self._shape)
+            self._left = max(1, math.ceil(length))
+        self._left -= 1
+        return self._on
+
+
+@dataclass(frozen=True)
+class HeavyTailBursty:
+    """Bursts and quiet spells with Weibull-distributed lengths (V1.2).
+
+    ``shape`` < 1 gives heavy tails (a few very long spells), > 1 gives nearly
+    regular spells. This is deliberately NOT a Markov chain: it is held out
+    from the V1.2 inference model to check how that model copes with burst
+    families it was not built for. ``duty`` is nominal: lengths are rounded up
+    to whole windows, so the realised duty differs slightly.
+    """
+
+    nominal_duty: float
+    mean_burst: float
+    shape: float = 0.6
+    kind: ClassVar[str] = "heavy_tail_bursty"
+
+    def __post_init__(self) -> None:
+        if not 0.0 < self.nominal_duty < 1.0 or self.mean_burst < 1.0 or self.shape <= 0:
+            raise ValueError("need 0 < nominal_duty < 1, mean_burst >= 1 and shape > 0")
+
+    def process(self) -> ActivityProcess:
+        g = math.gamma(1.0 + 1.0 / self.shape)
+        off = self.mean_burst * (1.0 - self.nominal_duty) / self.nominal_duty
+        return _WeibullProcess(self.mean_burst / g, off / g, self.shape)
+
+    @property
+    def duty(self) -> float:
+        return self.nominal_duty
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "nominal_duty": self.nominal_duty, "mean_burst": self.mean_burst, "shape": self.shape}
+
+
+_REGISTRY: dict[str, type] = {c.kind: c for c in (Continuous, Periodic, RandomIntermittent, Bursty, HeavyTailBursty)}
 
 
 def register_activity(cls: type) -> type:

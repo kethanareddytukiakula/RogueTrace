@@ -113,12 +113,12 @@ def load_summary(results_dir: Path | None = None) -> dict[str, Any] | None:
     path = Path(results_dir or os.environ.get("ROGUETRACE_RESULTS", DEFAULT_RESULTS)) / "summary.json"
     if not path.exists():
         return None
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def load_trials(results_dir: Path | None = None) -> list[dict[str, str]]:
     path = Path(results_dir or os.environ.get("ROGUETRACE_RESULTS", DEFAULT_RESULTS)) / "trials.csv"
     if not path.exists():
         return []
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))

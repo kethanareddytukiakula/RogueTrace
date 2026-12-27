@@ -1,0 +1,36 @@
+name: tests
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      # V1.0 breaks score ties by the last bit of a number, so the exact path of some
+      # trials depends on the processor and the library build. This is a documented
+      # property of the frozen V1.0 (results/v1.0/README.md) and the reason v1.0.1 exists.
+      # The two tests that expect exact V1.0 rows therefore run on their own below, where
+      # a difference stays visible but does not fail the check (owner's decision, PR 6).
+      - name: All tests except the two exact V1.0 rows
+        run: >-
+          pytest -q
+          --deselect tests/test_reproducibility.py::test_v1_rows_reproduce_exactly
+          --deselect tests/test_tie_breaking.py::test_v1_legacy_is_rounding_sensitive_as_documented
+      - name: Exact V1.0 rows (may differ on this machine, informational)
+        continue-on-error: true
+        run: >-
+          pytest -q
+          tests/test_reproducibility.py::test_v1_rows_reproduce_exactly
+          tests/test_tie_breaking.py::test_v1_legacy_is_rounding_sensitive_as_documented
