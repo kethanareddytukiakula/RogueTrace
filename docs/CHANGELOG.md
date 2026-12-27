@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.2.0 (unreleased, `feature/roguetrace-complete-v1.2`)
+## 1.2.0 (merged in PR 6; finalized on `docs/roguetrace-v1.2-finalization`, not tagged yet)
+
+### Finalization
+- Final technical report as a PDF next to its source; references checked again, wording aligned with the committed results. No result changed.
+- `demo/`: six cases with configuration, seed and expected outcome, a runner and a five-minute script; `tests/test_demo.py`.
+- README rewritten; release notes and release-readiness checklist added.
+- The dashboard labels the experiment table, which contains the true cause, as an evaluation view.
+- The test workflow also runs on every push to `main` and tries the README installation, the demo and the dashboard command.
 
 ### Added
 - `roguetrace.adaptive`: the V1.2 method. Burst-aware activity model, victim-location evidence, partial

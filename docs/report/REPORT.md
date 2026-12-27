@@ -1,8 +1,8 @@
 # RogueTrace: finding rogue ONUs on a passive optical network with few interruptions
 
-Technical report, version 1.2, 26 December 2026.
+Technical report, version 1.2, 26 December 2026. References and wording revised on 27 December 2026; no result changed.
 
-> **All results are simulated.** No real network, OLT or ONU was used. Nothing here shows readiness for production or compliance with a standard.
+> **All reported results are simulated. No real OLT, ONU or production PON network was used.** Nothing here shows readiness for production or compliance with a standard.
 
 How to read the claims: numbers in square brackets point to published sources (section 23). Everything else is our own design, our own
 assumption, or a result measured in our own simulator, and the text says which.
@@ -26,6 +26,8 @@ On 100 unseen seeds for each of ten core scenarios and three network sizes, in s
 
 The method has clear limits. On 128 ONUs it is correct in 51% of cases and finds almost no intermittent rogues. It takes 2.2 to 3.5 times as long. It practically never confirms a rogue that ignores commands. Attackers that watch the
 tests make it name an innocent device in 35% to 57% of attack scenarios, far more often than the earlier versions.
+
+"Correct" includes cases without a rogue in which nobody was accused. The stricter *right decision*, and the shares of false and inconclusive outcomes, are reported separately in section 17.
 
 ## 2. Passive optical networks in brief
 
@@ -60,9 +62,9 @@ problem on the shared feeder fibre damages everyone's.
 |---|---|---|
 | Self-monitoring | An ONU checks itself and shuts down on error | described in [2] |
 | Error monitoring at the OLT | Errors are counted per ONU; patterns can flag a rogue | [2]; patent [5] |
-| Slot-order reasoning | If errors at ONU N vanish when the gap after N's neighbour changes, the neighbour is the culprit | patent [5] |
+| Slot-order reasoning | If the errors at ONU N vanish when the gap before the next granted ONU is widened, that next ONU is transmitting too early | patent [5] |
 | Dark-interval power | Measures light in gaps that should be dark and counts anomalies | patent [6] |
-| Disable and re-enable one by one | Finds the culprit by elimination; service-affecting and best triggered manually, according to [2] | [1], [2] |
+| Disable all, then re-enable one by one | Finds the culprit when the errors return; service-affecting and best triggered manually, according to [2] | [2] |
 | Extended disable commands | XG-PON has an annex on extended rogue-ONU mitigation | G.987.3 Annex F [4] |
 | Machine learning on PON faults | Learns fault patterns from optical reflection (OTDR) measurements; aimed at fibre and equipment faults, not at choosing tests for rogue ONUs | [7] |
 
@@ -148,6 +150,8 @@ the model expected them to be. If the difference is too large, the case is escal
 $$\text{score}(a) = \underbrace{H(\text{cause}) - \mathbb{E}\,H(\text{cause}\mid \text{outcome of } a)}_{\text{expected information, bits}} - \lambda\,\text{cost}(a)$$
 
 $$\text{cost}(a) = 0.0005\,T + s_a\,(0.004\,\mathbb{E}[\text{healthy ONU-seconds}] + 0.01\,\mathbb{E}[\text{healthy ONUs hit}]) + 0.01\,[\text{slot move}]$$
+
+T is the length of the test in seconds. The factor $s_a$ says how hard a test is on the ONUs it takes off the air: 1 for disabling, 0.7 for pausing grants and for a silent window, 0 for watching and slot moves. λ is 1 by default.
 
 The expectation is estimated from 32 simulated futures. Hard limits come first: a test that breaks one is removed,
 whatever it would teach.
@@ -346,7 +350,7 @@ Compared with **V1.1**, the lower false-identification rate is *not* statistical
 ![Tests, time and disruption](figures/effort.png)
 
 V1.2 interrupts far fewer customers: 27, 66 and 67 healthy ONU-seconds, against 205, 288 and 313 for V1.0.1. It pays in **time**: 274, 322 and 367 seconds, 2.2 to 3.5 times as long.
-It runs about as many tests, but gentler and longer ones.
+It runs a similar number of tests at 16 and 32 ONUs and more at 64 (10.6, 12.8 and 14.3, against 10.9, 11.7 and 11.6), but gentler and longer ones.
 
 ### 17.2 By fault type
 
@@ -356,7 +360,7 @@ It runs about as many tests, but gentler and longer ones.
 
 - **Solved in simulation**: stuck-on lasers, grant-tied rogues, drop faults (100%, 96–99% and 100%). V1.0.1 blamed the customer's ONU for 20% to 47% of drop faults.
 - **Better, not solved**: bursty rogues, 71%, 59% and 32% (V1.0.1: 23%, 36%, 17%); partly obedient rogues, 56%, 43% and 19%.
-- **Not solved**: rogues that ignore commands, 2%, 1% and 0%. The final lead was right in 79%, 42% and 1%.
+- **Not solved**: rogues that ignore commands, 2%, 1% and 0%. The final lead pointed to the right ONU in 79%, 42% and 1%; a lead is a hint for a person, not an identification.
 - **Feeder faults** never led to an accusation, but were closed as fibre faults in only 28%, 10% and 0%; the rest were escalated.
 
 ### 17.3 When the model is wrong
@@ -387,7 +391,7 @@ This stress test is separate and does not enter the numbers above.
 - *Why:* V1.2 draws strong conclusions from who is hit and from how the interference reacts to a command. These attackers control both. By going quiet whenever others are tested, an attacker supplies exactly
   the pattern that an innocent suspect would show if guilty, including during confirmation.
 - *Why V1.1 is safe:* it mostly gives up. It names nobody in about 90% of these cases.
-- *The check does not help:* the model-fit check fired in 11% of attacks at 16 ONUs and 2% on larger networks, because the data fit the wrong explanation well.
+- *The check does not help:* the model-fit check fired in 10.5% of attacks at 16 ONUs and in under 2% on larger networks, because the data fit the wrong explanation well.
 - *The mimic* is always closed as a drop fault on its victim's fibre, after two tests. The other methods find it in 22% to 36%.
 - Sequential isolation and timeslot correlation are worse still, with 76% to 83% false identifications.
 
@@ -521,25 +525,25 @@ It is a research prototype whose next step is recorded data from a real laborato
 
 ## 23. References
 
-Unless noted, we opened the source or its publisher's page and checked title, authors and year.
+Checked on 27 December 2026 against the ITU-T website, Crossref records, patent registers, arXiv, PMLR or, where a publisher's page could not be opened, a library or author's record.
 
-1. ITU-T, *Rogue optical network unit (ONU) considerations*, G-series Supplement 49, 09/2020.
+1. ITU-T, *Rogue optical network unit (ONU) considerations*, G-series Supplement 49, edition 2, 09/2020, [handle.itu.int/11.1002/1000/14545](https://handle.itu.int/11.1002/1000/14545).
 2. ITU-T, [flyer on G Suppl. 49](https://www.itu.int/en/ITU-T/studygroups/2022-2024/15/Documents/flyers/Flyer_ITU-T_G.Suppl.49.pdf), 2022.
-3. ITU-T, *Gigabit-capable passive optical networks (G-PON): Transmission convergence layer specification*, G.984.3, 01/2014.
-4. ITU-T, *10-Gigabit-capable passive optical networks (XG-PON): Transmission convergence (TC) layer specification*, G.987.3, 01/2014.
-5. O. Haran, *GPON rogue-ONU detection based on error counts*, US patent 7,818,648 B2, 2010.
-6. *Method and apparatus for detecting rogue optical network unit in passive optical network*, European patent EP 2418871 B1, 2019.
-7. K. Abdelli, C. Tropschug, H. Griesser, S. Pachnicke, *Fault Monitoring in Passive Optical Networks using Machine Learning Techniques*, arXiv:2307.03945, 2023.
-8. I. Rish et al., *Adaptive diagnosis in distributed systems*, IEEE Transactions on Neural Networks 16(5), 1088–1109, 2005.
-9. D. V. Lindley, *On a Measure of the Information Provided by an Experiment*, Annals of Mathematical Statistics 27(4), 1956, doi:10.1214/aoms/1177728069. *Confirmed from a search listing only.*
-10. K. Chaloner, I. Verdinelli, *Bayesian Experimental Design: A Review*, Statistical Science 10(3), 273–304, 1995, doi:10.1214/ss/1177009939.
-11. T. Rainforth, A. Foster, D. R. Ivanova, F. Bickford Smith, *Modern Bayesian Experimental Design*, arXiv:2302.14545, 2023.
-12. M. Aldridge, O. Johnson, J. Scarlett, *Group Testing: An Information Theory Perspective*, arXiv:1902.06002, 2019.
-13. E. N. Gilbert, *Capacity of a Burst-Noise Channel*, Bell System Technical Journal 39(5), 1253–1265, 1960, doi:10.1002/j.1538-7305.1960.tb03959.x.
-14. L. R. Rabiner, *A tutorial on hidden Markov models and selected applications in speech recognition*, Proceedings of the IEEE 77(2), 257–286, 1989. *Confirmed from a search listing only.*
-15. A. P. Dawid, *Present position and potential developments: Some personal views: Statistical theory: The prequential approach*, Journal of the Royal Statistical Society A 147(2), 278–292, 1984.
-16. F. T. Liu, K. M. Ting, Z.-H. Zhou, *Isolation Forest*, IEEE International Conference on Data Mining, 413–422, 2008.
-17. B. Schölkopf et al., *Estimating the support of a high-dimensional distribution*, Neural Computation 13(7), 1443–1471, 2001.
-18. C. Guo, G. Pleiss, Y. Sun, K. Q. Weinberger, *On Calibration of Modern Neural Networks*, ICML, PMLR 70, 1321–1330, 2017.
-19. E. B. Wilson, *Probable Inference, the Law of Succession, and Statistical Inference*, Journal of the American Statistical Association 22, 209–212, 1927.
-20. Q. McNemar, *Note on the sampling error of the difference between correlated proportions or percentages*, Psychometrika 12, 153–157, 1947.
+3. ITU-T, *Gigabit-capable passive optical networks (G-PON): Transmission convergence layer specification*, Recommendation G.984.3, edition of 01/2014 with Amendment 1 (03/2020) and Amendment 2 (11/2025), all in force, [itu.int/rec/T-REC-G.984.3](https://www.itu.int/rec/T-REC-G.984.3).
+4. ITU-T, *10-Gigabit-capable passive optical networks (XG-PON): Transmission convergence (TC) layer specification*, Recommendation G.987.3, edition 3.0, 05/2025, [handle.itu.int/11.1002/1000/16337](https://handle.itu.int/11.1002/1000/16337). Annex F, *Extended rogue ONU mitigation capabilities*, page 118; the 01/2014 edition has an annex of the same title.
+5. O. Haran, *GPON rogue-ONU detection based on error counts*, US patent 7,818,648 B2, PMC-Sierra Israel, granted 19 October 2010, [patents.justia.com/patent/7818648](https://patents.justia.com/patent/7818648).
+6. *Method and apparatus for detecting rogue optical network unit in passive optical network*, European patent EP 2418871 B1, published 24 April 2019, [data.epo.org/gpi/EP2418871B1](https://data.epo.org/gpi/EP2418871B1). Same family as US 8,842,990 B2 (Ericsson).
+7. K. Abdelli, C. Tropschug, H. Griesser, S. Pachnicke, *Fault Monitoring in Passive Optical Networks using Machine Learning Techniques*, [arXiv:2307.03945](https://arxiv.org/abs/2307.03945), 2023.
+8. I. Rish, M. Brodie, S. Ma, N. Odintsova, A. Beygelzimer, G. Grabarnik, K. Hernandez, *Adaptive diagnosis in distributed systems*, IEEE Transactions on Neural Networks 16(5), 1088–1109, 2005, [doi:10.1109/TNN.2005.853423](https://doi.org/10.1109/TNN.2005.853423).
+9. D. V. Lindley, *On a Measure of the Information Provided by an Experiment*, Annals of Mathematical Statistics 27(4), 986–1005, 1956, [doi:10.1214/aoms/1177728069](https://doi.org/10.1214/aoms/1177728069).
+10. K. Chaloner, I. Verdinelli, *Bayesian Experimental Design: A Review*, Statistical Science 10(3), 273–304, 1995, [doi:10.1214/ss/1177009939](https://doi.org/10.1214/ss/1177009939).
+11. T. Rainforth, A. Foster, D. R. Ivanova, F. Bickford Smith, *Modern Bayesian Experimental Design*, [arXiv:2302.14545](https://arxiv.org/abs/2302.14545), 2023.
+12. M. Aldridge, O. Johnson, J. Scarlett, *Group Testing: An Information Theory Perspective*, [arXiv:1902.06002](https://arxiv.org/abs/1902.06002), 2019.
+13. E. N. Gilbert, *Capacity of a Burst-Noise Channel*, Bell System Technical Journal 39(5), 1253–1265, 1960, [doi:10.1002/j.1538-7305.1960.tb03959.x](https://doi.org/10.1002/j.1538-7305.1960.tb03959.x).
+14. L. R. Rabiner, *A tutorial on hidden Markov models and selected applications in speech recognition*, Proceedings of the IEEE 77(2), 257–286, 1989, [doi:10.1109/5.18626](https://doi.org/10.1109/5.18626).
+15. A. P. Dawid, *Present position and potential developments: Some personal views: Statistical theory: The prequential approach*, with discussion, Journal of the Royal Statistical Society, Series A (General) 147(2), 278–292, 1984, [doi:10.2307/2981683](https://doi.org/10.2307/2981683).
+16. F. T. Liu, K. M. Ting, Z.-H. Zhou, *Isolation Forest*, Eighth IEEE International Conference on Data Mining, 413–422, 2008, [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17).
+17. B. Schölkopf, J. C. Platt, J. Shawe-Taylor, A. J. Smola, R. C. Williamson, *Estimating the support of a high-dimensional distribution*, Neural Computation 13(7), 1443–1471, 2001, [doi:10.1162/089976601750264965](https://doi.org/10.1162/089976601750264965).
+18. C. Guo, G. Pleiss, Y. Sun, K. Q. Weinberger, *On Calibration of Modern Neural Networks*, ICML, PMLR 70, 1321–1330, 2017, [proceedings.mlr.press/v70/guo17a](https://proceedings.mlr.press/v70/guo17a.html).
+19. E. B. Wilson, *Probable Inference, the Law of Succession, and Statistical Inference*, Journal of the American Statistical Association 22(158), 209–212, 1927, [doi:10.1080/01621459.1927.10502953](https://doi.org/10.1080/01621459.1927.10502953).
+20. Q. McNemar, *Note on the sampling error of the difference between correlated proportions or percentages*, Psychometrika 12(2), 153–157, 1947, [doi:10.1007/BF02295996](https://doi.org/10.1007/BF02295996).

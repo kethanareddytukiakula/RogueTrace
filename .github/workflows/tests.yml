@@ -1,5 +1,7 @@
 name: tests
 on:
+  push:
+    branches: [main]   # so that every merge is tested as merged
   pull_request:
   workflow_dispatch:
 permissions:
@@ -34,3 +36,30 @@ jobs:
           pytest -q
           tests/test_reproducibility.py::test_v1_rows_reproduce_exactly
           tests/test_tie_breaking.py::test_v1_legacy_is_rounding_sensitive_as_documented
+      # The commands of the README, in a fresh environment and the shell a reader would use.
+      - name: README installation, Windows PowerShell
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          py -3 -m venv .venv
+          .venv\Scripts\Activate.ps1
+          pip install -q -e ".[dev]"
+          python -c "import sys; assert sys.prefix != sys.base_prefix"
+          if ($LASTEXITCODE) { exit 1 }
+          python demo/run_demo.py --check
+          if ($LASTEXITCODE) { exit 1 }
+      - name: README installation, Linux
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv .venv
+          source .venv/bin/activate
+          pip install -q -e ".[dev]"
+          python -c "import sys; assert sys.prefix != sys.base_prefix"
+          python demo/run_demo.py --check
+      - name: README dashboard command answers
+        shell: bash
+        run: |
+          streamlit run roguetrace/dashboard/lab.py --server.headless true --server.port 8501 > streamlit.log 2>&1 &
+          for i in $(seq 30); do curl -fs http://localhost:8501/_stcore/health && exit 0; sleep 2; done
+          cat streamlit.log; exit 1

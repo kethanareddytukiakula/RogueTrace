@@ -400,4 +400,5 @@ with tabs[4]:
         a, b, _ = st.columns([1, 1, 3])
         a.download_button("Download CSV", lab.to_csv(rows), "roguetrace-simulated-trials.csv", "text/csv")
         b.download_button("Download JSON", lab.to_json(rows, st.session_state["batch_setup"]), "roguetrace-simulated-trials.json", "application/json")
+        st.caption("Evaluation view: these rows and both downloads contain the hidden true cause (rogue_onu, fault_onu) and the score of each trial.")
         st.dataframe(df, hide_index=True, height=320, **FULL)
