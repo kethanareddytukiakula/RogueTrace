@@ -6,7 +6,7 @@ Newest entry first. All results are simulated.
 - **Completed**: validation runs (main, same limits for all, 128 ONUs), development sweeps, technical report, figures, screenshots, README.
 - **Files**: `results/v1.2/`, `docs/report/`, `README.md`, `roguetrace/study_report.py`, `roguetrace/dashboard/lab.py`.
 - **Tests run**: full suite, in three parallel parts: 380 passed, 8 skipped (compliance cases that do not apply to a fault type).
-  On GitHub: the same on Ubuntu (Python 3.11, 3.13) and Windows (3.13). Windows with 3.11 fails one V1.0 test that depends on rounding; the owner decides how to treat it.
+  On GitHub: the same on Ubuntu (Python 3.11, 3.13) and Windows (3.13). Windows with 3.11 fails one V1.0 test that depends on rounding; the owner chose to run it as information only. A normal `pytest` still runs it.
 - **Results** (core, 16 / 32 / 64 ONUs): correct 78.3 / 75.8 / 65.7%, false identification 0.1 / 0.0 / 0.1%, healthy ONU-seconds lost 27 / 66 / 67.
   V1.0.1: 53.5 / 53.4 / 53.0%, 5.4 / 6.3 / 4.4%, 205 / 288 / 313.
 - **Nothing was tuned on the validation seeds.** They are now used up: any further tuning needs a new range for its final test.
