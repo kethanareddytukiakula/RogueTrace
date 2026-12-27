@@ -2,6 +2,12 @@
 
 Newest entry first. All results are simulated.
 
+## 2026-12-27, finalization of V1.2
+- **Completed**: PR 6 is merged. Audit, tests and GitHub run on `main`, references, final PDF, README, demo package, release notes.
+- **Status of every item**: [FINAL_RELEASE_READINESS.md](FINAL_RELEASE_READINESS.md).
+- **Outstanding for the owner**: merge the finalization pull request, push the tags `v1.0.0` and `v1.2.0`, publish the release.
+- **Unchanged**: method, settings and all files under `results/`.
+
 ## 2026-12-26, milestone 4: final evaluation, report and documentation
 - **Completed**: validation runs (main, same limits for all, 128 ONUs), development sweeps, technical report, figures, screenshots, README.
 - **Files**: `results/v1.2/`, `docs/report/`, `README.md`, `roguetrace/study_report.py`, `roguetrace/dashboard/lab.py`.
